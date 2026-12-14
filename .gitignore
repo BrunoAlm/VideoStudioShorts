@@ -13,3 +13,6 @@ exports/
 youtube.json
 instagram.json
 keys.json
+deliveries/
+.venv/
+start.sh

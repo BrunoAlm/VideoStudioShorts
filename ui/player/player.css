@@ -1,0 +1,88 @@
+/* The video frame. Every look is set from t in player.js: no CSS transitions or animations, so a frame is the same
+   in the live preview and in the export. */
+* { box-sizing: border-box; margin: 0; padding: 0; transition: none !important; animation: none !important; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body.live { background: #0d0f13; }
+#stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0;
+  font-family: var(--font), "Montserrat", system-ui, sans-serif; color: var(--light); -webkit-font-smoothing: antialiased; }
+
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; will-change: transform, opacity; }
+img.layer, video.layer { object-fit: cover; }
+img.layer.contain, video.layer.contain { object-fit: contain; }
+/* the scrim keeps white text readable over bright photos */
+.scrim { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(0,0,0,.42) 0%, rgba(0,0,0,0) 26%, rgba(0,0,0,0) 58%, rgba(0,0,0,.5) 100%); }
+
+.safe { position: absolute; display: flex; flex-direction: column; pointer-events: none; }
+.blk { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; text-align: center;
+  opacity: 0; pointer-events: auto; cursor: pointer; }
+.blk.top { top: 0; } .blk.middle { top: 50%; transform: translateY(-50%); } .blk.bottom { bottom: 0; }
+body.live .blk { cursor: grab; touch-action: none; } body.live .blk:active { cursor: grabbing; }
+body.live .blk.sel { outline: calc(4px * var(--u)) dashed var(--accent); outline-offset: calc(14px * var(--u)); border-radius: calc(18px * var(--u)); }
+
+.w { display: inline-block; white-space: pre; }
+.hl { color: var(--on-accent); background: var(--accent); padding: 0 .16em; border-radius: .14em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.shadow { text-shadow: 0 calc(3px * var(--u)) calc(22px * var(--u)) rgba(0,0,0,.55), 0 calc(1px * var(--u)) calc(3px * var(--u)) rgba(0,0,0,.4); }
+
+/* hook: the first words, huge */
+.b-hook .tx { font-weight: 900; line-height: 1.04; letter-spacing: -.02em; text-transform: uppercase; }
+.b-hook .bar { height: calc(12px * var(--u)); width: 0; background: var(--accent); border-radius: 99px; margin-top: calc(26px * var(--u)); }
+
+/* title */
+.b-title .card { background: var(--dark-a); padding: .5em .8em; border-radius: .42em; backdrop-filter: blur(6px); }
+.b-title .tx { font-weight: 800; line-height: 1.1; }
+.b-title .sub { font-weight: 600; opacity: .85; margin-top: .3em; font-size: .52em; }
+
+/* lower third */
+.b-lower { align-items: flex-start; text-align: left; }
+.b-lower .row { display: flex; align-items: stretch; gap: calc(22px * var(--u)); }
+.b-lower .bar { width: calc(12px * var(--u)); background: var(--accent); border-radius: 99px; }
+.b-lower .box { background: var(--dark-a); padding: calc(20px * var(--u)) calc(30px * var(--u)); border-radius: calc(22px * var(--u)); overflow: hidden; }
+.b-lower .tx { font-weight: 800; line-height: 1.1; }
+.b-lower .sub { font-weight: 600; color: var(--accent-l); margin-top: calc(6px * var(--u)); }
+
+/* price: was / now */
+.b-price .card { position: relative; background: var(--light); color: var(--dark); border-radius: calc(44px * var(--u));
+  padding: calc(46px * var(--u)) calc(64px * var(--u)) calc(50px * var(--u)); box-shadow: 0 calc(30px * var(--u)) calc(80px * var(--u)) rgba(0,0,0,.45); min-width: 62%; }
+.b-price .tx { font-weight: 800; line-height: 1.15; }
+.b-price .was { position: relative; display: inline-block; font-weight: 700; opacity: .55; margin-top: calc(18px * var(--u)); }
+.b-price .strike { position: absolute; left: -4%; top: 52%; height: .11em; width: 0; background: #E5484D; border-radius: 99px; transform: rotate(-8deg); }
+.b-price .now { font-weight: 900; color: var(--accent-d); line-height: 1; letter-spacing: -.03em; margin-top: calc(6px * var(--u)); }
+.b-price .badge { position: absolute; right: calc(-26px * var(--u)); top: calc(-34px * var(--u)); background: var(--accent); color: var(--on-accent);
+  font-weight: 900; padding: calc(14px * var(--u)) calc(26px * var(--u)); border-radius: calc(18px * var(--u)); letter-spacing: .04em; text-transform: uppercase;
+  box-shadow: 0 calc(10px * var(--u)) calc(30px * var(--u)) rgba(0,0,0,.3); }
+
+/* call to action */
+.b-cta .pill { display: inline-flex; align-items: center; gap: .45em; background: var(--accent); color: var(--on-accent); font-weight: 800;
+  padding: .62em 1.15em; border-radius: 99px; box-shadow: 0 calc(18px * var(--u)) calc(50px * var(--u)) rgba(0,0,0,.4); line-height: 1.1; }
+.b-cta .pill svg { width: .9em; height: .9em; flex: none; }
+.b-cta .handle { font-weight: 700; margin-top: calc(24px * var(--u)); }
+
+/* logo sting */
+.b-logo .ring { position: absolute; left: 50%; top: 50%; border: calc(6px * var(--u)) solid var(--accent); border-radius: 50%; }
+.b-logo img { display: block; object-fit: contain; filter: drop-shadow(0 calc(16px * var(--u)) calc(40px * var(--u)) rgba(0,0,0,.45)); }
+.b-logo .tx { font-weight: 900; letter-spacing: -.02em; }
+.b-logo .sub { font-weight: 700; margin-top: calc(18px * var(--u)); color: var(--accent-l); }
+
+/* list */
+.b-list { align-items: flex-start; text-align: left; }
+.b-list .tx { font-weight: 900; margin-bottom: calc(26px * var(--u)); }
+.b-list .item { display: flex; align-items: center; gap: calc(22px * var(--u)); font-weight: 700; margin: calc(12px * var(--u)) 0;
+  background: var(--dark-a); padding: calc(16px * var(--u)) calc(28px * var(--u)) calc(16px * var(--u)) calc(18px * var(--u)); border-radius: 99px; }
+.b-list .check { width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; }
+.b-list .check svg { width: .75em; height: .75em; }
+
+/* quote */
+.b-quote .mark { font-family: "Playfair Display", serif; font-weight: 900; color: var(--accent); line-height: .6; height: .5em; }
+.b-quote .tx { font-family: "Playfair Display", serif; font-style: italic; font-weight: 600; line-height: 1.22; }
+.b-quote .sub { font-weight: 700; margin-top: calc(26px * var(--u)); color: var(--accent-l); }
+
+/* captions */
+.caps { position: absolute; left: 0; right: 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 0 .28em; text-align: center;
+  font-weight: 900; line-height: 1.12; text-transform: uppercase; pointer-events: none; }
+.caps .w.on { color: var(--accent-l); }
+.b-caption .tx { font-weight: 800; line-height: 1.15; }
+
+/* safe-zone guide, live only */
+.guide { position: absolute; background: rgba(229,72,77,.22); pointer-events: none; display: none; }
+body.guides .guide { display: block; }

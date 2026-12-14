@@ -1,8 +1,9 @@
 """Claude Code: one headless session per episode, its events to the UI, its transcripts on disk and the plan limits.
 """
-import config, episodes, analytics, automation
+import config, episodes, analytics, automation, system, providers, connectors, brandscan
 import atexit, glob, json, os, queue, re, shutil, subprocess, tempfile, threading, time
 from datetime import datetime
+from urllib.parse import urlsplit
 
 # ---------- events to the UI ----------
 class Bus:
@@ -57,7 +58,8 @@ def tail_console(sid, task, title):
     ps = (f"$host.UI.RawUI.WindowTitle = '{q(title)}'; "
           f"while (-not ($f = Get-ChildItem '{q(pat)}' -ErrorAction SilentlyContinue | Select-Object -First 1)) {{ Start-Sleep 1 }}; "
           f"Get-Content -LiteralPath $f.FullName -Wait -Tail 80")
-    subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", ps], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    system.new_console(["powershell", "-NoProfile", "-NoExit", "-Command", ps] if system.PLATFORM == "win32"
+                       else ["bash", "-c", f'until f=$(ls {pat} 2>/dev/null | head -1); [ -n "$f" ]; do sleep 1; done; tail -n 80 -F "$f"'], title)
 
 
 def task_output(sid, task, size=24000):
@@ -140,9 +142,24 @@ def conversations(limit=25):
     return out
 
 
+def transcript(sid):
+    """Path of a Claude Code conversation on disk (~/.claude/projects/<cwd slug>/<sid>.jsonl), or None."""
+    return next(iter(glob.glob(os.path.join(PROJECTS, "*", glob.escape(sid) + ".jsonl"))), None)
+
+
+def should_handoff(last_at, now, size, has_file):
+    """Start fresh from HANDOFF.md instead of --resume: idle over 1 h (the prompt cache is cold) and over 3 MB on disk
+    (re-reading it all is the expensive part), and only when there is a HANDOFF.md to start from."""
+    return now - last_at > 3600 and size > 3_000_000 and has_file
+
+
+HANDOFF_MSG = ("<handoff>Conversa nova: a anterior ficou grande e parada. Antes de tudo, leia HANDOFF.md e episode.json "
+               "na pasta do episódio e siga de onde parou.</handoff>")  # its own text block starting with "<": _texts hides it
+
+
 def history(sid, keep=30):
     """The last messages of a conversation, to show in the chat when it is opened."""
-    f = next(iter(glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl"))), None)
+    f = transcript(sid)
     if not f: return None, []
     msgs, cwd = [], None
     with open(f, "rb") as fh:
@@ -165,7 +182,7 @@ def claude_exe():
 
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+NOWIN = system.NOWIN
 class Claude:
     """Headless Claude Code. Restarts with --resume when the process ends."""
     def __init__(self, ch, ep=None, model="opus", effort="high"):
@@ -215,6 +232,25 @@ class Claude:
         if self.ep == "_style":
             return (f"Você está no Video Studio criando o estilo do canal novo {c['name']}. Fale com o usuário em {talk()}. "
                     f"A skill {c['skill']} ainda não existe: escreva-a só depois que o usuário aprovar _style\\STYLE.md.")
+        if c.get("kind") == "brand" and self.ep == "_marca":  # the brand page's own chat: the kit, not a video
+            return (f"Você está no Video Studio, no modo simples, na página da marca {c['name']}. Fale com o usuário em {talk()}, em frases curtas e sem termos técnicos: "
+                    f"ele é dono de um negócio. Aqui ele ajusta a marca: nome, o que a empresa faz, @ do Instagram, WhatsApp, site, jeito de falar, "
+                    f"as 3 cores (principal, escura, clara, em #RRGGBB), a letra (uma de: Montserrat, Poppins, Bebas Neue, Playfair Display, Inter) e o logo. "
+                    f"Tudo fica em _marca/brand.json; o app relê o arquivo quando você termina. Mude só o que ele pedir e diga em uma frase o que mudou. "
+                    f"Um logo novo é um arquivo _marca/logo.png (ou .jpg/.webp), ou uma foto de _marca/media (\"media/<arquivo>\"), no campo \"logo\" em brand.json. "
+                    f"Os links e pastas de onde a marca veio estão em _marca/fontes.json: pode ler esses links e os arquivos dessas pastas. "
+                    f"Para fazer um vídeo, ele clica em Novo vídeo: cada vídeo tem o próprio chat.")
+        if c.get("kind") == "brand":  # simple mode: a business making videos for Instagram, not a YouTube channel
+            return (f"Você está no Video Studio, no modo simples, fazendo vídeos da marca {c['name']} para Instagram (Reels, Stories, feed). "
+                    f"Use a skill brand-video. Fale com o usuário em {talk()}, em frases curtas e sem termos técnicos: ele é dono de um negócio, não editor de vídeo. "
+                    f"Kit da marca em _marca/brand.json; cada vídeo é uma pasta com brief.json, media/ e project.json. "
+                    f"Você escreve project.json; o app grava as edições do usuário em edits.json: nunca mexa nesse arquivo nem apague nada de media/. "
+                    f"Confira o vídeo com python \"{os.path.join(config.ROOT, 'render.py')}\" frame <pasta do vídeo> <segundos> antes de dizer que está pronto. "
+                    f"O mesmo render.py busca música (music), faz a narração ElevenLabs (voices, voice) e recorta fotos (cutout): veja a skill. "
+                    f"O usuário exporta o mp4 pelo botão Exportar do app: não exporte por conta própria. "
+                    f"Escreva a legenda do post (texto + hashtags) em post.txt na pasta do vídeo. "
+                    f"Cite momentos como [t=3.5]: viram links no app."
+                    + (f" Vídeo atual: {self.ep}." if self.ep else ""))
         sq = c.get("layout") != "generic" and automation.skills("shorts-quality")  # an app channel's skill carries its own rules: same on every PC
         p = (f"Você está no Video Studio, no canal {c['name']}. Use a skill {c['skill']}{' e a shorts-quality' if sq else ''}. "
              f"Fale com o usuário em {talk()}. Ao entregar um episódio, copie o final para "
@@ -223,6 +259,8 @@ class Claude:
              f'"gates": {{"<etapa>": {{"by": "user", "at": "AAAA-MM-DD HH:MM"}}}}. '
              f"Etapas: {', '.join(i for i, *_ in config.STAGES)}. O app mostra o estado a partir dos arquivos; "
              f"não gaste tokens listando pastas que a mensagem já descreve. "
+             f"A cada etapa aprovada, atualize HANDOFF.md na pasta do episódio (curto: estado, próximo passo, decisões, dúvidas abertas): "
+             f"uma conversa nova recomeça dele. Cite momentos de um vídeo como [t=12.4] ou [t=12.4-15] (segundos): viram links no app. "
              f"Stills para o usuário avaliar: um PNG por quadro, inteiro (no tamanho do vídeo, 1080x1920 ou 1920x1080, ou o do teste), em out\\stills\\still_<frame>.png; "
              f"nunca uma folha de contato com vários quadros lado a lado: o usuário não consegue avaliar. "
              f"Folhas de contato são só para a sua própria revisão e ficam fora de out\\stills (por exemplo out\\review). "
@@ -237,22 +275,46 @@ class Claude:
                   " confira Get-Process blender e python antes de usar. Rode renders e TTS longos em segundo plano"
                   " (run_in_background), assim o app mostra o progresso num console.")
 
+    def _resume_plan(self):
+        """(argv to add, text to put before the first message). --resume the saved conversation; but when it is cold and
+        big and the episode keeps a HANDOFF.md, a fresh one told to read it. The old id stays in episodes.json "prev"."""
+        if not self.session_id: return [], ""
+        folder = self.ep and not self.fork and next((f for s, f, _ in episodes.scan(self.ch) if s == self.ep), None)
+        f = folder and transcript(self.session_id)
+        if f and should_handoff(os.path.getmtime(f), time.time(), os.path.getsize(f), os.path.isfile(os.path.join(folder, "HANDOFF.md"))):
+            old, self.session_id = self.session_id, None
+            m = epconv(); m.setdefault("prev", {}).setdefault(self.key, []).append(old)
+            with open(EPCONV, "w", encoding="utf-8") as fh: json.dump(m, fh, indent=1)
+            self.emit(ev="handoff", prev=old)
+            return [], HANDOFF_MSG
+        return ["--resume", self.session_id] + (["--fork-session"] if self.fork else []), ""
+
     def _start(self):
+        """Launch claude for this channel's provider and connectors; returns the text to put before the first message."""
+        cid = self.ch["id"]
+        env = providers.env(cid, os.environ)  # first: a missing key raises before anything changes
+        extra, pre = self._resume_plan()
+        mcp = connectors.config_file(cid)
+        self.provider, self.fork = providers.get(cid), False
         cmd = [claude_exe(), "-p", "--verbose", "--include-partial-messages",
                "--input-format", "stream-json", "--output-format", "stream-json",
                "--permission-prompt-tool", "stdio", "--forward-subagent-text",
-               "--model", self.model, "--effort", self.effort, "--append-system-prompt", self._prompt()]
-        if self.session_id: cmd += ["--resume", self.session_id]
+               "--model", providers.model(cid) or self.model, "--effort", self.effort, "--append-system-prompt", self._prompt()]
+        cmd += (["--mcp-config", mcp] if mcp else []) + extra
         self.base = None if self.session_id else (0, 0, 0)  # a resumed process reports the old conversation's totals too
-        if self.fork: cmd += ["--fork-session"]; self.fork = False
         os.makedirs(config.LOGS, exist_ok=True)
-        self.proc = subprocess.Popen(cmd, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(cmd, cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=open(os.path.join(config.LOGS, "claude.stderr.log"), "a"),
                                      text=True, encoding="utf-8", bufsize=1,
                                      creationflags=NOWIN)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         self._control({"subtype": "initialize"})
-        self.emit(ev="status", state="starting")
+        self.emit(ev="status", state="starting", **self._prov())
+        return pre
+
+    def _prov(self):
+        p = getattr(self, "provider", None) or providers.get(self.ch["id"])
+        return {"provider": p, "experimental": providers.PROVIDERS[p]["experimental"]}
 
     def alive(self): return self.proc and self.proc.poll() is None
 
@@ -270,11 +332,16 @@ class Claude:
         if self.alive() and getattr(self, "lang", lang) != lang:
             text += "\n\n" + config.L("(Fale comigo em pt-BR a partir de agora.)", "(Talk to me in English from now on.)", "(Háblame en español a partir de ahora.)")
         self.lang = lang
-        if not self.alive(): self._start()
+        pre = ""
+        if not self.alive():
+            try: pre = self._start()
+            except RuntimeError as e:  # the channel's provider has no key: say so in the chat, start nothing
+                self.emit(ev="user", text=text); self.emit(ev="text", agent=None, text=str(e)); return
         self.running = True
         self.emit(ev="user", text=text)
         self.emit(ev="status", state="running")
-        self._send({"type": "user", "message": {"role": "user", "content": text}})
+        content = [{"type": "text", "text": pre}, {"type": "text", "text": text}] if pre else text
+        self._send({"type": "user", "message": {"role": "user", "content": content}})
 
     def answer(self, rid, allow, answers=None):
         inp = self.pending.pop(rid, None)
@@ -285,11 +352,44 @@ class Claude:
         self._send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": r}})
         self.emit(ev="perm_done", rid=rid, allow=allow, answers=answers)
 
+    BRAND_READ = {"Read", "Glob", "Grep", "TodoWrite", "Skill"}
+    BRAND_WRITE = {"Write", "Edit", "MultiEdit"}
+    # the only commands a brand runs alone: the app's own render.py (not one Claude wrote) on a folder of this brand
+    BRAND_SHELL = re.compile(r'python3? "?([^"&|;<>`$\r\n]*render\.py)"? (frame|music|voice|voices|cutout)((?: [^&|;<>`$()\r\n]*)?)')
+
+    def brand_allows(self, tool, inp):
+        """A brand (simple mode) answers by an allow-list, not mixed mode's block-list: reading, writing the video's own
+        files and render.py frame. Anything else (other commands, web, connectors) waits for the owner's OK."""
+        if tool in self.BRAND_READ: return True
+        if tool == "WebFetch": return self.brand_source(inp.get("url"))
+        if tool in self.BRAND_WRITE:
+            p, root = str(inp.get("file_path") or ""), os.path.realpath(self.ch["cwd"])
+            real = os.path.realpath(p) if os.path.isabs(p) else ""
+            return (real.startswith(root + os.sep) and os.path.basename(real) != "edits.json"
+                    and os.sep + "media" + os.sep not in real[len(root):])
+        m = tool == "Bash" and self.BRAND_SHELL.fullmatch(str(inp.get("command") or "").strip())
+        if not m or os.path.realpath(m[1]) != os.path.realpath(os.path.join(config.ROOT, "render.py")) or not os.path.isabs(m[1]): return False
+        if m[2] == "voices": return not m[3].strip()
+        folder = (re.match(r'\s*("[^"]*"|\S+)', m[3]) or [""])[0].strip().strip('"')
+        return os.path.isabs(folder) and os.path.realpath(folder).startswith(os.path.realpath(self.ch["cwd"]) + os.sep)
+
+    def brand_source(self, url):
+        """A page the brand was made from (Nova marca's links, in _marca/fontes.json), or one on the same site."""
+        host = lambda u: (urlsplit(brandscan.normalize(u) or "").hostname or "").removeprefix("www.")
+        try: links = json.load(open(os.path.join(self.ch["cwd"], "_marca", "fontes.json"), encoding="utf-8")).get("links", [])
+        except (OSError, ValueError, AttributeError): return False
+        h = host(str(url or ""))
+        return bool(h) and h in {host(l) for l in links}
+
     RISKY = re.compile(r"\b(rm|rmdir|del|erase|Remove-Item|Clear-Content|shutdown|Stop-Computer|Restart-Computer)\b|git\s+(push|reset|clean)|--force", re.I)
 
     def _auto_perm(self, rid, tool, inp):
         """Mixed and auto channels answer Claude's permission asks themselves, except deletes, pushes and shutdowns: those
         still wait for the user, and the phone is told. Auto also sends questions back to Claude. True = answered."""
+        if self.ch.get("kind") == "brand":
+            if not self.brand_allows(tool, inp): return False
+            self.answer(rid, True)
+            return True
         mode = automation.mode_get(self.ch["id"])["mode"]
         if mode == "review" or (self.ep or "").startswith("_"): return False
         if tool == "AskUserQuestion":
@@ -300,7 +400,7 @@ class Claude:
                                                  "Automatic mode: nobody answers questions. Decide yourself by the skill and carry on.",
                                                  "Modo automático: nadie responde preguntas. Decide tú por la skill y sigue.")}}})
             return True
-        if not self.RISKY.search(json.dumps(inp, ensure_ascii=False)):
+        if not connectors.ALWAYS_ASK.match(tool or "") and not self.RISKY.search(json.dumps(inp, ensure_ascii=False)):
             self.answer(rid, True)
             self.emit(ev="text", agent=None, text=config.L("Permitido pelo modo automático: ", "Allowed by automatic mode: ", "Permitido por el modo automático: ") + summarize(tool, inp))
             return True
@@ -332,7 +432,7 @@ class Claude:
         """Interactive Claude Code in its own window, on a copy of this conversation, running the command.
         A copy, so the terminal and the app never write to the same conversation at once."""
         cmd = [claude_exe()] + (["--resume", self.session_id, "--fork-session"] if self.session_id else []) + [text]
-        subprocess.Popen(cmd, cwd=self.cwd, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        system.new_console(cmd, "Claude Code", cwd=self.cwd)
 
     def _adopt(self):
         if self.ep or not self.new_at: return
@@ -407,7 +507,7 @@ class Claude:
             if t == "system" and sub == "init":
                 self.session_id = m.get("session_id")
                 self._remember()
-                self.emit(ev="init", session_id=self.session_id, model=m.get("model"), auth=m.get("apiKeySource"))
+                self.emit(ev="init", session_id=self.session_id, model=m.get("model"), auth=m.get("apiKeySource"), **self._prov())
             elif t == "system" and sub in ("task_started", "task_progress"):
                 self.tasks[m["task_id"]] = m.get("tool_use_id")
                 if sub == "task_started" and m.get("task_type") != "local_agent" and m.get("is_backgrounded"):
@@ -489,7 +589,7 @@ CONVS = threading.RLock()   # one conversation made or switched at a time
 def conv(ch, ep):
     """The conversation of one episode of one channel ("new": the episode without a folder yet)."""
     c = config.CH.get(ch)
-    style = c and ep in ("_style", "_analytics") and os.path.isdir(os.path.join(c["cwd"], ep))  # style study; numbers analysis
+    style = c and ep in ("_style", "_analytics", "_marca") and os.path.isdir(os.path.join(c["cwd"], ep))  # style study; numbers analysis
     style = style or (c and (ep == "_numbers" or analytics.AN_EP.fullmatch(ep or "") or analytics.AN_CMP.fullmatch(ep or "")) and os.path.isdir(analytics.an_dir(c)))  # Analytics, one video, a comparison
     if not c or not (ep == "new" or style or any(e[0] == ep for e in episodes.scan(c))): return None
     with CONVS:

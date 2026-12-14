@@ -55,7 +55,7 @@ Stop at every **gate** and wait for the user's OK in the chat. When they approve
    A change after the user's notes goes into the next version (`script_v2.md`); never overwrite an approved script.
 3. **Voice.** `python _engine/make.py voice <slug>`. Write the script in the language of the voice:
    `python _engine/make.py voices` lists them; set `SS_VOICE` to one name (and `SS_RATE`, -10..10, default 1) before the command.
-   Windows speech is the free default. For a more natural voice offer Piper once: `python _engine/make.py setup-piper`
+   Windows speech is the free default on Windows; on macOS and Linux the first run installs Piper by itself. For a more natural voice offer Piper once: `python _engine/make.py setup-piper`
    (installs `piper-tts` and one English voice, about 60 MB); it is then used automatically (`SS_TTS=sapi` goes back).
 4. **Stills.** `python _engine/make.py stills <slug>` writes one frame per beat in `out/stills/`, with the
    blocked parts of the YouTube Shorts screen shaded. Look at every still: the subject and labels in the clear area,

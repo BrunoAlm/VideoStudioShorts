@@ -1,6 +1,6 @@
 """The Setup page: what this PC needs (programs, login, keys) and the button that installs each missing piece.
 """
-import config, channels, sessions
+import config, channels, sessions, system
 import json, os, shutil, subprocess, threading, time
 
 
@@ -43,6 +43,11 @@ def run_fix(step):
     """One installer step in the background; the page polls FIXES. "login" only opens Claude's login window."""
     pkg = step[7:] if step.startswith("winget:") else ""
     if step not in FIX_STEPS and pkg not in {h["winget"] for h in channels.PROGRAMS.values() if h.get("winget")}: raise ValueError("unknown step")
+    if system.PLATFORM != "win32" and step == "login":  # macOS/Linux: Claude's login in a terminal window, the browser opens on claude.ai
+        system.new_console([sessions.claude_exe(), "auth", "login", "--claudeai"], "Claude login", os.path.expanduser("~"))
+        FIXES[step] = {"state": "ok", "log": ""}; AUTH["at"] = 0
+        return
+    if system.PLATFORM != "win32": raise ValueError("install it by hand: " + (system.install_hint(pkg and next((k for k, h in channels.PROGRAMS.items() if h.get("winget") == pkg), "")) or step))  # the buttons run winget and deps.ps1
     if (FIXES.get(step) or {}).get("state") == "running": return
     FIXES[step] = {"state": "running", "log": ""}
     cmd = (["winget", "install", "-e", "--id", pkg, "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"] if pkg
@@ -62,10 +67,11 @@ def setup_state():
     """The Configuração page: the app's own tools, Claude's login and what each channel needs (programs, API keys)."""
     have = lambda *p: all(shutil.which(x) for x in p)
     login, email = claude_login()
-    tools = [{"id": "claude", "ok": have("claude"), "fix": "claude", "need": True},
+    win = system.PLATFORM == "win32"  # off Windows the page shows the brew/apt command (hint) instead of an install button
+    tools = [{"id": "claude", "ok": have("claude"), "fix": "claude" if win else "", "need": True, "hint": system.install_hint("claude")},
              {"id": "login", "ok": login, "fix": "login", "need": True, "who": email},
-             {"id": "ffmpeg", "ok": have("ffmpeg", "ffprobe"), "fix": "ffmpeg", "need": True},
-             {"id": "ytdlp", "ok": have("yt-dlp"), "fix": "ytdlp", "need": False}]
+             {"id": "ffmpeg", "ok": have("ffmpeg", "ffprobe"), "fix": "ffmpeg" if win else "", "need": True, "hint": system.install_hint("ffmpeg")},
+             {"id": "ytdlp", "ok": have("yt-dlp"), "fix": "ytdlp" if win else "", "need": False, "hint": system.install_hint("yt-dlp")}]
     saved, chans = config.load_keys(), []
     for c in config.CHANNELS:
         n = channels.needs_of(c) if os.path.isdir(c["cwd"]) else None
@@ -74,10 +80,10 @@ def setup_state():
             for p in n["programs"]:
                 at, h = channels.find_program(p), channels.PROGRAMS.get(p, {})
                 progs.append({"name": p, "ok": bool(at), "at": at if at and not shutil.which(p) else "",  # found outside PATH: say where
-                              "fix": h.get("fix") or (f"winget:{h['winget']}" if h.get("winget") else ""), "url": h.get("url", "")})
+                              "fix": "" if not win else h.get("fix") or (f"winget:{h['winget']}" if h.get("winget") else ""), "url": h.get("url", ""), **({"hint": system.install_hint(p)} if system.install_hint(p) else {})})
             chans.append({"id": c["id"], "name": c["name"], "programs": progs, "readme": bool(engine_readme(c)),
                           "keys": [{"name": e, "ok": bool(os.environ.get(e)), "saved": e in saved} for e in n["env"]]})
-    return {"tools": tools, "channels": chans, "fixes": FIXES, "ok": all(t["ok"] for t in tools if t["need"]), "winget": have("winget")}
+    return {"tools": tools, "channels": chans, "fixes": FIXES, "ok": all(t["ok"] for t in tools if t["need"]), "winget": not win or have("winget")}  # only Windows installs through winget
 
 
 def engine_readme(c):

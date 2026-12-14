@@ -15,12 +15,18 @@ module imports it (run as a script it is "__main__": an `import app` elsewhere w
   channels.py    the channel list, new, delete, engine packs in and out, a channel's own commands
   automation.py  the queue of episodes and the mode of each channel (review, mixed, auto)
   sessions.py    Claude Code: one session per episode, its events, its transcripts, the plan limits
-  routes.py      every HTTP path the UI calls, one function each
+  routes.py      every HTTP path the UI calls, one function each (routes_brand.py: simple mode's)
   pcsetup.py     the Setup page: what this PC needs and the button for each missing piece
   editor.py      the Editor tab: timeline lanes, waveforms, notes on frames
   youtube.py     YouTube login, upload and numbers
+Simple mode (business brands):
+  brands.py      a brand, its kit and uploads, its videos
+  strips.py      filmstrips and waveforms for the timelines (both editors)
+  brandscan.py   the new-brand form's reading of a site or Instagram page
+  project.py     a brand video's project.json: layers, edits, undo
+  render.py      frames and the mp4 export of a project (Chromium + ffmpeg)
 """
-import config, analytics, automation, sessions, routes, pcsetup
+import config, analytics, automation, sessions, routes, routes_brand, pcsetup, system
 import urllib.request
 import hmac, ipaddress, json, mimetypes, os, re, shutil, socket, subprocess, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -37,7 +43,7 @@ class Handler(SimpleHTTPRequestHandler):
         """A request another web page made: a cross-site fetch or form (CSRF), or a DNS-rebinding name in Host.
         Only top-level visits to the page and to the YouTube login's way back may come from another site."""
         site, path = self.headers.get("Sec-Fetch-Site", ""), self.path.partition("?")[0]
-        if site in ("cross-site", "same-site") and not (self.command == "GET" and self.headers.get("Sec-Fetch-Mode") == "navigate" and path in ("/", "/yt/callback")):
+        if site in ("cross-site", "same-site") and not (self.command == "GET" and self.headers.get("Sec-Fetch-Mode") == "navigate" and path in ("/", "/yt/callback"))                 and not (self.command == "GET" and (routes_brand.media_key(path) or path == "/player/scene.js")):  # a sandboxed scene's own files and its bridge
             return True
         org = self.headers.get("Origin")
         if self.command != "GET" and org is not None and urlsplit(org).netloc != self.headers.get("Host", ""): return True
@@ -67,8 +73,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
-    def _file(self, path):
-        """Serve a delivery with Range support, so the video player can seek."""
+    def _file(self, path, scene=False):
+        """Serve a delivery with Range support, so the video player can seek. scene: a brand video's own file for the
+        player. Its HTML runs sandboxed with scripts on (an opaque origin, no reach into the app), and the other files
+        answer that origin ("null") so the scene's module imports and WebGL textures load."""
         size = os.path.getsize(path)
         start, end, rng = 0, size - 1, self.headers.get("Range", "")
         if rng.startswith("bytes="):
@@ -82,7 +90,9 @@ class Handler(SimpleHTTPRequestHandler):
         kind = mimetypes.guess_type(path)[0] or ("text/plain" if path.endswith((".md", ".txt", ".py")) else "application/octet-stream")
         self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text/") else ""))
         self.send_header("X-Content-Type-Options", "nosniff")
-        if not kind.startswith(("video/", "audio/", "image/")) or "svg" in kind: self.send_header("Content-Security-Policy", "sandbox")
+        if scene: self.send_header("Access-Control-Allow-Origin", "null")
+        if not kind.startswith(("video/", "audio/", "image/")) or "svg" in kind:
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts" if scene else "sandbox")
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
         try:
@@ -104,10 +114,14 @@ class Handler(SimpleHTTPRequestHandler):
             real = os.path.realpath(os.path.join(config.ENTREGAS, unquote(path[len("/entregas/"):])))
             if real.startswith(os.path.realpath(config.ENTREGAS) + os.sep) and os.path.isfile(real): return self._file(real)
             return self._json({"error": "not found"}, 404)
+        if path.startswith("/media/"):  # a brand video's own files, for the player: /media/<key>/<brand>/<video>/<path in the video>
+            real = routes_brand.media_key(path) and routes_brand.media_path(unquote(path).split("/", 3)[3])
+            return self._file(real, scene=True) if real else self._json({"error": "not found"}, 404)
         return super().do_GET()  # the UI's own files
 
     def do_POST(self):
         if self.path.split("?")[0] == "/api/engine_import": return self._reply(routes.post_engine_import(self))
+        if self.path.split("?")[0] == "/api/brand/upload": return self._reply(routes_brand.post_brand_upload(self))
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         c = config.CH.get(body.get("ch"))
         if self.path in routes.POST: return self._reply(routes.POST[self.path](self, body, c))
@@ -144,11 +158,11 @@ def temp_alarm(topic):
             if m := re.search(r'"Text":"CPU Package","Min":"[^"]*","Value":"([\d.,]+)[^"]*","Max"[^}]*?"Type":"Temperature"', j): cpu = float(m[1].replace(",", "."))
         except (OSError, ValueError): pass
         try: gpu = float(subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10,
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()[0])
+                                        creationflags=system.NOWIN).stdout.split()[0])
         except (OSError, IndexError, ValueError, subprocess.SubprocessError): pass
         hot = hot + 1 if cpu >= 97 or gpu >= 90 else 0
         if hot >= 4:
-            subprocess.run(["taskkill", "/IM", "blender.exe", "/F"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            system.kill_process("blender")
             config.ntfy(topic, f"CRITICO: CPU {cpu:.0f} °C, GPU {gpu:.0f} °C. Parei o Blender deste PC."); hot = 0
         elif (cpu >= 88 or gpu >= 83) and time.time() - last >= 600:
             config.ntfy(topic, f"PC quente: CPU {cpu:.0f} °C, GPU {gpu:.0f} °C."); last = time.time()
@@ -156,6 +170,7 @@ def temp_alarm(topic):
 
 def main():
     threading.Thread(target=automation.queue_loop, daemon=True).start()
+    if any(c.get("kind") == "brand" for c in config.CHANNELS): routes_brand.music_pack()
     os.makedirs(config.ENTREGAS, exist_ok=True)
     pcsetup.fresh_path()
     if "--remote" in sys.argv: return remote_setup()
@@ -167,10 +182,9 @@ def main():
         except (ConnectionError, TimeoutError): pass
         srv = Srv(("0.0.0.0" if config.REMOTE else "127.0.0.1", config.PORT), Handler)
     except OSError:
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(0, config.L(f"O Video Studio já está aberto, ou outro programa usa a porta {config.PORT}. Feche-o e abra o Video Studio de novo.",
+        system.alert("Video Studio", config.L(f"O Video Studio já está aberto, ou outro programa usa a porta {config.PORT}. Feche-o e abra o Video Studio de novo.",
                                               f"Video Studio is already open, or another program uses port {config.PORT}. Close it and open Video Studio again.",
-                                              f"Video Studio ya está abierto, o otro programa usa el puerto {config.PORT}. Ciérralo y abre Video Studio de nuevo."), "Video Studio", 0x10)
+                                              f"Video Studio ya está abierto, o otro programa usa el puerto {config.PORT}. Ciérralo y abre Video Studio de nuevo."))
         sys.exit(1)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=analytics.an_auto_loop, daemon=True).start()
@@ -182,13 +196,16 @@ def main():
         webbrowser.open(url); print("Video Studio:", url, "(Ctrl+C)")
         threading.Event().wait()
     else:
-        import ctypes
-        # own taskbar group, so Windows shows the app icon instead of Python's
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GabrielVigioli.ShortsStudio")
+        if system.PLATFORM == "win32":  # own taskbar group, so Windows shows the app icon instead of Python's
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GabrielVigioli.ShortsStudio")
         webview.create_window("Video Studio", url, width=1560, height=940, min_size=(1100, 680),
                               background_color="#181b22", text_select=True)
         # not private: localStorage (open tabs, last channel and page) survives closing the app
-        webview.start(icon=os.path.join(config.UI, "icon.ico"), private_mode=False, storage_path=os.path.join(config.LOGS, "webview"))
+        try: webview.start(icon=os.path.join(config.UI, "icon.ico"), private_mode=False, storage_path=os.path.join(config.LOGS, "webview"))
+        except Exception as e:  # Linux without a Qt/GTK web view: the browser shows the app instead of nothing at all
+            print("app window:", e, file=sys.stderr); webbrowser.open(url); print("Video Studio:", url, "(Ctrl+C)")
+            threading.Event().wait()
 
 
 if __name__ == "__main__":

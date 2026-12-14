@@ -293,4 +293,18 @@ _L = {"shots": [{"id": "c0b01", "type": "TAGS", "t0": 0, "t1": 9}], "beats": [{"
 _m = editor.compose([{"id": "n1", "video": "test_v2.mp4", "t0": 1, "t1": 2, "frame": 30, "text": "fix"}], _L)
 assert "c0b01" in _m and '"In"' in _m, _m
 
+# ---- flash check: a 1-3 frame light pop, not a cut and not a bright stretch
+F = lambda *runs: [v for v, n in runs for _ in range(n)]
+fl = editor.flashes(F((40, 30), (200, 2), (40, 30)), 30)
+assert [(f["t"], f["t1"], f["kind"]) for f in fl] == [(1.0, round(32 / 30, 3), "flash")] and fl[0]["text"], fl
+assert editor.flashes(F((40, 30), (200, 30)), 30) == []  # a cut to a bright shot: it never comes back down
+assert editor.flashes(F((40, 30), (200, 6), (40, 30)), 30) == []  # a bright section of 6 frames is a shot, not a flash
+assert editor.flashes(F((40, 30), (90, 2), (40, 30)), 30) == []  # 50 levels: under the threshold
+with tempfile.TemporaryDirectory() as d:  # the real ffmpeg pass reads YAVG per frame and finds the same pop
+    mp4 = os.path.join(d, "f.mp4")
+    ff("-f", "lavfi", "-i", r"nullsrc=s=320x240:r=30:d=2,geq=lum='if(between(N\,30\,31)\,235\,60)':cb=128:cr=128",
+       "-f", "lavfi", "-i", "sine=d=2", "-pix_fmt", "yuv420p", "-shortest", mp4)
+    got = [i for i in editor.issues(mp4, os.path.join(d, "cache"))["items"] if i["kind"] == "flash"]
+    assert len(got) == 1 and abs(got[0]["t"] - 1.0) < 0.05, got
+
 print("EDITOR_OK")

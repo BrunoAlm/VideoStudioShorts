@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="player/fonts/fonts.css">
+<link rel="stylesheet" href="simple.css">
 </head>
 <body>
 <nav id="side" aria-label="Canais">
@@ -18,6 +20,10 @@
   <button id="new-ch" class="side-item" aria-label="Novo canal">
     <span class="tile tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
     <span class="side-text"><strong>Novo canal</strong><span>A partir de vídeos de referência ou de uma descrição</span></span>
+  </button>
+  <button id="new-brand" class="side-item" aria-label="Nova marca">
+    <span class="tile tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v10h16V10"/><path d="M3 4h18l-1.5 6a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0z"/><path d="M10 20v-5h4v5"/></svg></span>
+    <span class="side-text"><strong>Nova marca</strong><span>Vídeos para o Instagram da sua empresa</span></span>
   </button>
   <div class="side-foot">
     <button id="go-ideas" class="side-item" data-view="ideas" aria-label="Ideias">
@@ -101,6 +107,11 @@
       <button type="button" id="ed-back" title="Volta para a página do episódio"><span aria-hidden="true">←</span> <span id="ed-back-l">Teste</span></button>
       <h2>Revisar</h2>
       <p>Assista, deixe notas nos quadros e mande ao Claude.</p>
+      <span class="spacer"></span>
+      <button type="button" class="ghost small" id="ed-fq" hidden title="O engine renderiza este instante como um quadro solto">Renderizar quadro</button>
+      <label class="ed-sel"><span class="sr">Versão</span><select id="ed-ver" title="Versão do vídeo"></select></label>
+      <label class="ed-sel"><span class="sr">Comparar</span><select id="ed-cmp" title="Compara com outra versão, sincronizado pela fala"></select></label>
+      <button type="button" class="ed-ib" id="ed-cmpm" aria-pressed="false" hidden aria-label="Cortina" title="Cortina por cima (desligado: lado a lado)"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18"/></svg></button>
     </div>
     <div id="ed-tipbar" class="ed-tipbar" hidden>
       <span class="ed-tip-tag">Dica</span>
@@ -117,7 +128,6 @@
           <span class="ed-rail-gap" aria-hidden="true"></span>
           <button type="button" class="ed-ib" id="ed-safe" aria-pressed="false" aria-label="Zona segura" title="Mostra a zona segura do YouTube Shorts"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><rect x="8.5" y="6" width="6.5" height="10" stroke-dasharray="2 1.6"/></svg></button>
           <button type="button" class="ed-ib" id="ed-phone" aria-pressed="false" aria-label="Prévia no celular" title="Mostra os botões e textos do app do YouTube por cima do vídeo, como no celular"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="15" cy="10" r="1"/><circle cx="15" cy="13.5" r="1"/><path d="M8.5 17h4M8.5 19h2.5"/></svg></button>
-          <button type="button" class="ed-ib" id="ed-zoom" data-k="z" aria-pressed="false" aria-label="Zoom no trecho" title="Zoom no trecho marcado (Z). A roda do mouse também dá zoom na linha do tempo."><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20M8 10.5h5M10.5 8v5"/></svg></button>
           <button type="button" class="ed-ib" id="ed-keys-btn" aria-label="Atalhos do teclado" title="Atalhos (?)">?</button>
         </div>
         <div class="ed-screen">
@@ -141,22 +151,14 @@
         </div>
         <span id="ed-time" class="ed-time">00:00.00 · f 0</span>
         <label class="ed-sel ed-rate-l"><span class="sr">Velocidade</span><select id="ed-rate" title="Velocidade (L acelera)"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
-        <div class="ed-tgroup">
-          <button type="button" class="ed-ib ed-mark" data-k="i" aria-label="Marca a entrada" title="Marca a entrada do trecho (I)">I</button>
-          <button type="button" class="ed-ib ed-mark" data-k="o" aria-label="Marca a saída" title="Marca a saída do trecho (O)">O</button>
-        </div>
-        <span id="ed-io" class="ed-io" hidden><span id="ed-io-t"></span><button type="button" class="ed-ib" data-k="x" aria-label="Limpa o trecho" title="Limpa entrada e saída (Alt+X). Ctrl+Z desfaz."><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>
-        <span class="spacer"></span>
-        <button type="button" class="ghost small" id="ed-fq" hidden title="O engine renderiza este instante como um quadro solto">Renderizar quadro</button>
-        <label class="ed-sel"><span class="sr">Versão</span><select id="ed-ver" title="Versão do vídeo"></select></label>
-        <label class="ed-sel"><span class="sr">Comparar</span><select id="ed-cmp" title="Compara com outra versão, sincronizado pela fala"></select></label>
-        <button type="button" class="ed-ib" id="ed-cmpm" aria-pressed="false" hidden aria-label="Cortina" title="Cortina por cima (desligado: lado a lado)"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18"/></svg></button>
       </div>
       <div id="ed-sstrip" class="ed-sstrip" role="toolbar" aria-label="Quadros soltos do episódio"></div>
       <div id="ed-vsplit" class="ed-vsplit" role="separator" aria-orientation="vertical" aria-label="Largura do painel de notas" aria-valuemin="240" tabindex="0" title="Arraste para mudar a largura do painel. Duplo clique volta ao padrão."></div>
       <aside class="ed-side" aria-label="Notas e mixer">
         <div class="ed-tabs" role="tablist">
           <button type="button" role="tab" class="ed-tab" id="ed-tab-notes" data-pane="ed-pane-notes" aria-selected="true" aria-controls="ed-pane-notes">Notas <span class="ed-count" id="ed-nc">0</span></button>
+          <button type="button" role="tab" class="ed-tab" id="ed-tab-fx" data-pane="ed-pane-fx" aria-selected="false" aria-controls="ed-pane-fx">Efeitos</button>
+          <button type="button" role="tab" class="ed-tab" id="ed-tab-chk" data-pane="ed-pane-chk" aria-selected="false" aria-controls="ed-pane-chk">Checagem <span class="ed-count" id="ed-cc">0</span></button>
           <button type="button" role="tab" class="ed-tab" id="ed-tab-mix" data-pane="ed-pane-mix" aria-selected="false" aria-controls="ed-pane-mix">Mixer</button>
           <button type="button" class="small" id="ed-add" title="Nota no frame ou no trecho marcado (N)">+ Nota <kbd aria-hidden="true">N</kbd></button>
         </div>
@@ -181,21 +183,24 @@
           <p id="ed-send-why" class="ed-send-why" hidden></p>
           <button type="button" class="primary ed-send" id="ed-send" title="Manda as notas abertas para a conversa deste episódio">Mandar ao Claude</button>
         </div>
+        <div id="ed-pane-fx" class="ed-pane" role="tabpanel" aria-labelledby="ed-tab-fx" hidden>
+          <input type="search" id="ed-fx-q" placeholder="Buscar: porta, passo, whoosh…" aria-label="Buscar efeito">
+          <p class="ed-ctx">Arraste um efeito para a trilha Efeitos, ou duplo clique para pôr no cursor. Você ouve na hora, e ele vira uma nota para o Claude.</p>
+          <ul id="ed-fx" class="ed-fx"></ul>
+        </div>
+        <div id="ed-pane-chk" class="ed-pane" role="tabpanel" aria-labelledby="ed-tab-chk" hidden>
+          <ul id="ed-chk" class="ed-chks"></ul>
+        </div>
         <div id="ed-pane-mix" class="ed-pane" role="tabpanel" aria-labelledby="ed-tab-mix" hidden>
           <div id="ed-mixer" class="ed-mixer"></div>
         </div>
       </aside>
     </div>
     <div id="ed-split" class="ed-split" role="separator" aria-orientation="horizontal" aria-label="Altura da linha do tempo" tabindex="0" title="Arraste para mudar a altura da linha do tempo. Duplo clique volta ao padrão."></div>
-    <div class="ed-tl"><canvas id="ed-tl" aria-label="Linha do tempo"></canvas></div>
-    <div id="ed-mus" class="ed-mus" popover aria-label="Música">
-      <p class="ed-mus-head"><b>Música</b> <span></span></p>
-      <div class="ed-mus-vol"><button type="button" class="ghost small" data-mv="-3" aria-label="Música mais baixa" title="Música mais baixa">− 3 dB</button><output>0 dB</output><button type="button" class="ghost small" data-mv="3" aria-label="Música mais alta" title="Música mais alta">+ 3 dB</button></div>
-      <button type="button" class="ghost small" data-mnote>Nota sobre a música aqui</button>
-    </div>
+    <div class="ed-tl"><div id="ed-tlx" aria-label="Linha do tempo"></div></div>
     <div id="ed-keys" class="ed-keys" popover aria-label="Atalhos do teclado">
       <div class="ed-keys-head"><strong>Atalhos</strong><button type="button" class="ed-ib" id="ed-keys-x" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <dl><dt><kbd>Espaço</kbd></dt><dd>toca / pausa</dd><dt><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>volta 1 s · pausa · toca (de novo: 2×, 4×)</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>um frame</dd><dt><kbd>Shift</kbd> + <kbd>← →</kbd></dt><dd>um segundo</dd><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>início e fim</dd><dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>entrada e saída do trecho</dd><dt><kbd>Alt+X</kbd></dt><dd>limpa o trecho</dd><dt><kbd>Ctrl+Z</kbd></dt><dd>desfaz trecho ou traço</dd><dt><kbd>N</kbd> / clique no vídeo</dt><dd>nova nota</dd><dt><kbd>Z</kbd></dt><dd>zoom no trecho</dd><dt>Roda</dt><dd>zoom na linha do tempo</dd><dt>Botão direito numa linha</dt><dd>nota na cena, beat, palavra, efeito ou ponto</dd><dt>Arrastar efeito</dt><dd>muda a hora (toca o trecho)</dd><dt><kbd>Alt</kbd> + roda no efeito</dt><dd>volume</dd><dt>Duplo clique no efeito</dt><dd>desfaz o ajuste</dd><dt>Quadro solto: <kbd>←</kbd> <kbd>→</kbd></dt><dd>quadro anterior e seguinte</dd><dt><kbd>?</kbd></dt><dd>esta lista</dd></dl>
+      <dl><dt><kbd>Espaço</kbd></dt><dd>toca / pausa</dd><dt><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>volta 1 s · pausa · toca (de novo: 2×, 4×)</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>um frame</dd><dt><kbd>Shift</kbd> + <kbd>← →</kbd></dt><dd>um segundo</dd><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>início e fim</dd><dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>entrada e saída do trecho</dd><dt><kbd>Alt+X</kbd></dt><dd>limpa o trecho</dd><dt><kbd>Ctrl+Z</kbd></dt><dd>desfaz trecho ou traço</dd><dt><kbd>N</kbd> / clique no vídeo</dt><dd>nova nota</dd><dt><kbd>Z</kbd></dt><dd>zoom no trecho</dd><dt><kbd>Ctrl</kbd> + roda</dt><dd>zoom na linha do tempo</dd><dt>Botão direito na linha do tempo</dt><dd>nota na cena, beat, palavra, efeito ou ponto</dd><dt>Arrastar efeito</dt><dd>muda a hora (toca o trecho)</dd><dt>Aba Efeitos</dt><dd>arraste um som novo para a trilha</dd><dt><kbd>Delete</kbd></dt><dd>tira o efeito selecionado</dd><dt><kbd>Alt</kbd> + roda no efeito</dt><dd>volume</dd><dt>Duplo clique no efeito</dt><dd>desfaz o ajuste</dd><dt>Duplo clique na palavra</dt><dd>corrige a legenda</dd><dt>Quadro solto: <kbd>←</kbd> <kbd>→</kbd></dt><dd>quadro anterior e seguinte</dd><dt><kbd>?</kbd></dt><dd>esta lista</dd></dl>
     </div>
     <p id="ed-empty" class="none" hidden>Este episódio ainda não tem vídeo. Revisar abre quando houver um teste ou um final.</p>
   </section>
@@ -205,7 +210,8 @@
       <h2>Bem-vindo ao Video Studio</h2>
       <p>Cada canal é uma série de vídeos com o seu estilo, vertical ou horizontal. O Claude escreve o roteiro, narra, renderiza e monta; você revisa e aprova cada etapa.</p>
       <p>Comece pelo canal de exemplo: ele faz um Short simples em poucos minutos, em 3D, e mostra o caminho inteiro.</p>
-      <div class="welcome-act"><button id="wel-example" class="primary">Abrir o canal de exemplo</button><button id="wel-new">Criar o meu canal</button></div>
+      <div class="welcome-act"><button id="wel-example" class="primary">Abrir o canal de exemplo</button><button id="wel-new">Criar o meu canal</button>
+        <button id="wel-brand">Fazer vídeos da minha empresa</button></div>
     </div>
     <div class="prod-bar"><div id="prod-seg" class="seg" role="tablist" aria-label="Etapa dos episódios"></div><div id="ent-filter" class="ent-chips" role="group" aria-label="Filtrar por canal"></div>
       <input id="prod-q" type="search" placeholder="Buscar por título" aria-label="Buscar por título" hidden></div>
@@ -218,6 +224,7 @@
   <section id="overview" class="view" hidden><div id="ovall"></div></section>
   <section id="ideas" class="view" hidden aria-label="Ideias"></section>
   <section id="setup" class="view" hidden aria-label="Configuração"></section>
+  <section id="simple" class="view" hidden aria-label="Vídeos da marca"></section>
 </div>
 
 <section id="chat" aria-label="Claude">
@@ -236,6 +243,7 @@
         <option value="opus">Opus</option>
         <option value="sonnet">Sonnet</option>
         <option value="haiku">Haiku</option>
+        <option value="fable">Fable</option>
       </select>
     </label>
     <label class="field"><span>Esforço</span>
@@ -249,6 +257,7 @@
     </label>
     <label class="field"><span>Som de aviso</span><input type="checkbox" id="chime-on" title="Toca um som curto quando o Claude espera você e o app não está na frente"></label>
     <div class="field"><span>Custo</span><span id="cost" title="Custo estimado da conversa deste episódio">US$ 0,00</span></div>
+    <button id="ch-settings" class="ghost">Ajustes do canal: IA, conectores e skills</button>
   </div>
   <div id="msgs-wrap"></div>
   <form id="composer">
@@ -282,8 +291,14 @@
 <script src="lang/en.js"></script>
 <script src="lang/es.js"></script>
 <script src="i18n.js"></script>
+<script src="sketch.js"></script>
 <script src="editor.js"></script>
 <script src="app.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="chset.js"></script>
+<script src="timeline.js"></script>
+<script src="brandscan.js"></script>
+<script src="simple.js"></script>
 <script src="extras.js"></script>
 <script src="analytics.js"></script>
 </body>

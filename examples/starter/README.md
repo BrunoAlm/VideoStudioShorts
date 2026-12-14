@@ -26,13 +26,15 @@ The example channel of Video Studio: narrated explainer Shorts with real-time 3D
   New presets go in `scene.html` (`P.<name> = (spec, ctx) => ({group, bg, labels, update(t, d), cam(t, d)})`) and in `PRESETS` in `make.py`.
 - **Captions and labels:** 1-3 words at a time, numbers in yellow. Captions and world labels are kept inside the YouTube Shorts safe zone in code.
   Beats change with a short whip (blur and slide).
-- **Voice:** Windows speech (SAPI), free and offline, with exact word times. More voices: Windows Settings > Time & language > Speech.
+- **Voice:** on Windows, Windows speech (SAPI), free and offline, with exact word times. More voices: Windows Settings > Time & language > Speech.
+  On macOS and Linux the first `voice` run installs Piper (below) and uses it.
   Better voice (optional): `python _engine/make.py setup-piper [voice]` installs Piper (`pip install piper-tts`) and downloads a model
   (default `en_US-lessac-medium`, about 60 MB) into `_engine/voices/`. It is then used automatically. `SS_TTS=sapi` forces Windows speech,
   `SS_TTS=piper` forces Piper. Piper has no word events, so its caption timing is estimated. `python _engine/make.py voices` lists both kinds.
 - **No music or sound effects** in this engine.
-- **Needs:** ffmpeg and ffprobe on PATH, PowerShell, Microsoft Edge, and `pip install playwright` (the Video Studio setup installs it;
-  it drives the Edge already on Windows, so there is no browser download).
+- **Needs:** ffmpeg and ffprobe on PATH and `pip install playwright` (the Video Studio setup installs it). On Windows it drives the
+  Edge already there (no browser download) and speaks with PowerShell; on macOS and Linux it uses Playwright's Chromium
+  (`install.sh` downloads it) and Piper.
 
 Environment variables, all optional: `SS_VOICE`, `SS_RATE` (-10..10), `SS_TTS` (`sapi` or `piper`).
 

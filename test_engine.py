@@ -1,7 +1,7 @@
 """Engine pack import (channels.import_engine) against temp dirs, never the real videos/, skills or channels.json. python test_engine.py"""
 import os, sys, json, tempfile, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import app, config, episodes, analytics, channels, automation, sessions
-t = tempfile.mkdtemp(); config.VIDEOS, config.SKILLS, config.CHJSON = t + r"\videos", t + r"\skills", t + r"\channels.json"
+t = tempfile.mkdtemp(); config.VIDEOS, config.SKILLS, config.CHJSON = os.path.join(t, "videos"), os.path.join(t, "skills"), os.path.join(t, "channels.json")
 os.makedirs(config.VIDEOS)
 def pack(name, files):
     p = os.path.join(t, name)
@@ -13,12 +13,12 @@ man = {"id": "quick_tales", "name": "Quick Tales", "about": "Fast stories", "ski
 good = pack("g.zip", {"qt/engine.json": json.dumps(man), "qt/skill/SKILL.md": "# s", "qt/engine/_engine/make.py": "print(1)", "qt/README.md": "x"})
 r, e = channels.import_engine(good); print("1", r, e)
 assert r["files"] == 2 and r["missing"] == ["blender_xyz", "NOPE_KEY"]
-assert os.path.isfile(config.SKILLS + r"\quicktales-video\SKILL.md") and os.path.isfile(config.VIDEOS + r"\quick_tales\_engine\make.py")
+assert os.path.isfile(os.path.join(config.SKILLS, "quicktales-video", "SKILL.md")) and os.path.isfile(os.path.join(config.VIDEOS, "quick_tales", "_engine", "make.py"))
 assert config.CH["quick_tales"]["layout"] == "generic" and json.load(open(config.CHJSON))[0]["engine"] == "1.0"
 r, e = channels.import_engine(good); print("2", r, e); assert e[1] == 409 and e[0]["exists"] == "Quick Tales"
 man["version"] = "1.1"; good2 = pack("g2.zip", {"engine.json": json.dumps(man), "skill/SKILL.md": "# s2", "engine/_engine/make.py": "print(2)"})
 r, e = channels.import_engine(good2, True); print("3", r, e)
-assert open(config.SKILLS + r"\quicktales-video\SKILL.md").read() == "# s2" and len(json.load(open(config.CHJSON))) == 1 and config.CH["quick_tales"]["engine"] == "1.1"
+assert open(os.path.join(config.SKILLS, "quicktales-video", "SKILL.md")).read() == "# s2" and len(json.load(open(config.CHJSON))) == 1 and config.CH["quick_tales"]["engine"] == "1.1"
 bad = pack("b.zip", {"engine.json": json.dumps({**man, "id": "evil"}), "skill/SKILL.md": "x", "engine/../../../escape.txt": "x"})
 r, e = channels.import_engine(bad); print("4", e); assert e[1] == 400 and not os.path.exists(os.path.join(t, "escape.txt"))
 config.CH["older"] = {"id": "older", "name": "Older", "cwd": t, "layout": "generic"}  # a channel that does not come from channels.json keeps its id
@@ -31,6 +31,12 @@ os.makedirs(os.path.join(config.SKILLS, c["skill"])); open(os.path.join(config.S
 assert channels.delete_channel("del_me") is None  # "Excluir estilo": folder and skill to the Recycle Bin, gone from channels.json
 assert "del_me" not in config.CH and not os.path.exists(c["cwd"]) and not os.path.exists(os.path.join(config.SKILLS, c["skill"]))
 assert all(u["id"] != "del_me" for u in json.load(open(config.CHJSON)))
+# two brands share one skill: deleting one keeps the skill for the other
+b1, _ = channels.new_channel("Brand One", "", "x"); b2, _ = channels.new_channel("Brand Two", "", "x")
+for b in (b1, b2): config.CH[b["id"]]["skill"] = b["skill"] = "brand-video"
+for b in (b1, b2): next(x for x in config.CHANNELS if x["id"] == b["id"])["skill"] = "brand-video"
+os.makedirs(os.path.join(config.SKILLS, "brand-video"), exist_ok=True)
+assert channels.delete_channel(b1["id"]) is None and os.path.isdir(os.path.join(config.SKILLS, "brand-video"))
 if config.my_channels: assert channels.delete_channel(config.my_channels.CHANNELS[0]["id"])[1] == 400  # built-in channels (my_channels.py) stay
 # "Excluir episódio": its folder and its deliveries go to the Recycle Bin; the engine, other episodes and a working one stay
 config.ENTREGAS, episodes.LAYOUT = os.path.join(t, "deliveries"), os.path.join(t, "layout.json")

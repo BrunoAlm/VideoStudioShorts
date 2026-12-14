@@ -503,14 +503,15 @@ const keyName = n => KEY_L[n] ? `${I18N.t(KEY_L[n])}<code class="setup-var">${es
 const setupLine = (ok, name, desc, act = '', help = '') => `<li class="${ok ? 'done' : 'miss'}"><span class="s-ic">${ok ? ICON_OK : ICON_MISS}</span>
   <span class="setup-txt"><strong>${name}</strong><small>${desc}</small>${help}</span>${act ? `<span class="setup-act">${act}</span>` : ''}</li>`;
 // the steps under a red program: install it here, get it from its site, read the channel's README, then check again
-function howTo(s, { fix = '', url = '', readme = '', label = 'Instalar' }) {
+function howTo(s, { fix = '', url = '', readme = '', hint = '', label = 'Instalar' }) {
   const f = s.fixes[fix] || {}, run = f.state === 'running';
   const steps = [
+    !fix && hint && `<li><span>${I18N.t('Rode no Terminal:')}</span><code class="setup-var">${esc(hint)}</code></li>`,
     fix && `<li><span>${I18N.t(fix === 'login' ? 'Abra o login do Claude neste PC.' : 'Instale por aqui: o app usa o winget, o instalador do Windows.')}</span>
       ${run ? `<span class="setup-run">${I18N.t(fix === 'login' ? 'Abrindo o login…' : 'Instalando… pode levar alguns minutos')}</span>`
         : `<button class="primary small" data-fix="${esc(fix)}">${I18N.t(f.state === 'fail' ? 'Tentar de novo' : label)}</button>`}
       ${f.state === 'fail' ? `<small class="nf-err">${esc(f.log || I18N.t('Não deu certo.'))}</small>` : ''}</li>`,
-    url && `<li><span>${I18N.t(fix ? 'Ou baixe do site oficial e instale como qualquer programa.' : 'Baixe do site oficial e instale como qualquer programa.')}</span>
+    url && `<li><span>${I18N.t(fix || hint ? 'Ou baixe do site oficial e instale como qualquer programa.' : 'Baixe do site oficial e instale como qualquer programa.')}</span>
       <a class="btn small" href="${esc(url)}" target="_blank" rel="noopener">${I18N.t('Abrir o site')}</a></li>`,
     readme && `<li><span>${I18N.t('O README do canal explica o que ele precisa e onde instalar.')}</span>
       <button class="small" data-readme="${esc(readme)}">${I18N.t('Abrir o README')}</button></li>`,
@@ -544,11 +545,11 @@ function setupDraw() {
       <ol class="setup-list">${first.map(([ok, n, d, a]) => setupLine(ok, I18N.t(n), I18N.t(d), a)).join('')}</ol></details>
     <section class="panel"><h3>${I18N.t('Programas deste PC')}</h3>
       <ul class="setup-list">${s.tools.map(t => setupLine(t.ok, I18N.t(TOOL_L[t.id][0]), esc(toolDesc(t)), '',
-        t.ok ? '' : howTo(s, { fix: t.fix, url: TOOL_L[t.id][3], label: TOOL_L[t.id][2] }))).join('')}</ul></section>
+        t.ok ? '' : howTo(s, { fix: t.fix, url: TOOL_L[t.id][3], hint: t.hint, label: TOOL_L[t.id][2] }))).join('')}</ul></section>
     ${s.channels.length ? `<h2 class="setup-h">${I18N.t('Por canal')}</h2><p class="setup-sub">${I18N.t('O que cada canal usa além do app: programas próprios e chaves de API.')}</p>` : ''}
     ${s.channels.map(c => `<details class="panel" data-ch="${esc(c.id)}"${chMiss(c) ? ' open' : ''}><summary><h3>${esc(c.name)}<span class="count ${chMiss(c) ? 'miss' : 'done'}">${I18N.t(chMiss(c) ? `${chMiss(c)} faltando` : 'Tudo certo')}</span></h3></summary><ul class="setup-list">
       ${c.programs.filter(p => !(p.ok && /^ff(mpeg|probe)(\.exe)?$/i.test(p.name))).map(p => setupLine(p.ok, esc(p.name), p.ok ? (p.at ? I18N.t(`Instalado em ${p.at}.`) : I18N.t('Instalado.')) : I18N.t('Este canal usa esse programa e ele não foi achado neste PC.'), '',
-        p.ok ? '' : howTo(s, { fix: p.fix, url: p.url, readme: c.readme ? c.id : '' }))).join('')}
+        p.ok ? '' : howTo(s, { fix: p.fix, url: p.url, hint: p.hint, readme: c.readme ? c.id : '' }))).join('')}
       ${c.keys.map(k => setupLine(k.ok, keyName(k.name), I18N.t(k.saved ? 'Salva neste PC, em keys.json. O valor não aparece aqui.' : k.ok ? 'Vem das variáveis do Windows.' : 'Chave de API que este canal usa. Fica só neste PC.'),
         (k.ok ? `<details class="setup-swap"><summary>${I18N.t('Trocar')}</summary>` : '') + `<form class="setup-key" data-key="${esc(k.name)}"><input type="password" name="v" autocomplete="off" placeholder="${esc(I18N.t(k.ok ? 'Nova chave' : 'Cole a chave'))}" aria-label="${esc(k.name)}">
           <button class="${k.ok ? '' : 'primary '}small">${I18N.t('Salvar')}</button>${k.saved ? `<button type="button" class="ghost small" data-unkey="${esc(k.name)}">${I18N.t('Apagar')}</button>` : ''}</form>` + (k.ok ? '</details>' : ''))).join('')}

@@ -145,6 +145,8 @@ def voice(ep):
     jobs = [{"text": t, "wav": os.path.join(tmp, f"{i + 1:02}.wav")} for i, t in enumerate(beats)]
     want = os.environ.get("SS_TTS", "")
     model = None if want == "sapi" else piper_model()
+    if not model and sys.platform != "win32":  # SAPI is Windows only: macOS and Linux speak with Piper, installed on first use
+        setup_piper(); model = piper_model()
     if want == "piper" and not model: sys.exit("no Piper model in _engine/voices: run  python _engine/make.py setup-piper")
     if model: piper(jobs, model)
     else: sapi(jobs)
@@ -230,7 +232,7 @@ def frames(data, times, scale, kind="jpeg"):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(channel="msedge", args=["--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--use-angle=d3d11"])
+            b = p.chromium.launch(channel="msedge", args=["--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--use-angle=d3d11"]) if sys.platform == "win32" else p.chromium.launch()  # off Windows: Playwright's own chromium
             pg = b.new_page(viewport={"width": W, "height": H}, device_scale_factor=scale)
             errors = []; pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(f"http://127.0.0.1:{srv.server_port}/scene.html")
@@ -342,7 +344,7 @@ def main():
     if stage == "voices":
         ps = ("Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | "
               "ForEach-Object { $_.VoiceInfo.Name + ' (' + $_.VoiceInfo.Culture + ')' }")
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps])
+        if sys.platform == "win32": subprocess.run(["powershell", "-NoProfile", "-Command", ps])
         return print("Piper models:", ", ".join(os.path.basename(m)[:-5] for m in glob.glob(os.path.join(VOICES, "*.onnx"))) or "none (run setup-piper)")
     if stage == "setup-piper": return setup_piper(*sys.argv[2:3])
     if stage == "frame":

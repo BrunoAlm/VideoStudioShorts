@@ -116,7 +116,7 @@ def readable(path):
     """Only channel folders, the SFX library and the deliveries are served to the UI."""
     real = os.path.realpath(path)
     generic = [c["cwd"] for c in config.CHANNELS if c.get("layout") == "generic"]
-    roots = [os.path.realpath(r) for r in [*generic, *(config.my_channels.roots() if config.my_channels else []), config.SFX, config.ENTREGAS, os.path.join(config.LOGS, "editor")]]
+    roots = [os.path.realpath(r) for r in [*generic, *(config.my_channels.roots() if config.my_channels else []), config.SFX, config.ENTREGAS, os.path.join(config.LOGS, "editor"), os.path.join(config.LOGS, "library")]]
     return os.path.isfile(real) and not SECRET.search(os.path.basename(real)) and any(real.startswith(r + os.sep) for r in roots)
 
 

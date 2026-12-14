@@ -1,8 +1,10 @@
 """Every HTTP path the UI calls: one function per path, in the GET, POST or SESSION table.
 """
-import config, episodes, analytics, channels, automation, sessions, pcsetup
+import config, episodes, analytics, channels, automation, sessions, pcsetup, system
 import editor, youtube
+import brands, project, render, strips
 import hashlib, json, os, queue, re, shutil, subprocess, tempfile, threading, time, webbrowser
+from urllib.parse import quote
 
 # ---------- HTTP routes ----------
 # One function per route, kept in GET / POST / SESSION under its exact path. A route answers with the JSON object,
@@ -10,7 +12,7 @@ import hashlib, json, os, queue, re, shutil, subprocess, tempfile, threading, ti
 #   GET      fn(h, q)         h: the Handler; q: the query string as {name: first value}
 #   POST     fn(h, body, c)   body: the JSON sent; c: the channel of body["ch"], or None
 #   SESSION  fn(body, s)      a POST to s, the conversation of body["ch"] + body["ep"]; no return value = {"ok": true}
-# A new route is a new function here and nothing else. test_routes.py checks that every path the UI calls has one.
+# A new route is a new function here (simple mode's: in routes_brand.py) and nothing else. test_routes.py checks that every path the UI calls has one.
 GET, POST, SESSION = {}, {}, {}
 SENT = object()
 
@@ -227,6 +229,14 @@ def get_peaks(h, q):  # waveform of a stem or video, 10 ms buckets
     return editor.peaks(os.path.realpath(p), os.path.join(config.LOGS, "peaks"))
 
 
+@route(GET, "/api/strip")
+def get_strip(h, q):  # filmstrip of an episode video, for the shots on Revisar's timeline
+    p = q.get("p", "")
+    if not episodes.readable(p): return {"error": "forbidden"}, 403
+    out = strips.strip_file(os.path.realpath(p), os.path.join(config.LOGS, "editor", "strips"), 40)
+    return {"url": "/file?p=" + quote(out) if out else None}
+
+
 @route(GET, "/file")
 def get_file(h, q):
     if episodes.readable(q.get("p", "")): return h._file(os.path.realpath(q["p"]))
@@ -244,7 +254,7 @@ def get_thumb(h, q):  # one frame at 1 s (or at "at" s), cached per file version
         os.makedirs(os.path.dirname(t), exist_ok=True)
         tmp = f"{t}.{threading.get_ident()}.jpg"
         with episodes.THUMBS: subprocess.run(["ffmpeg", "-v", "error", "-n", *(["-ss", str(at)] if p.lower().endswith(".mp4") else []), "-i", p, "-frames:v", "1", "-vf", "scale=270:-2", tmp],
-                                    capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                    capture_output=True, creationflags=system.NOWIN)
         if not os.path.exists(tmp): return {"error": "no frame"}, 500
         os.replace(tmp, t)
     return h._file(t)
@@ -295,7 +305,7 @@ def post_setup_fix(h, body, c):  # an installer step again, from the Configuraç
 def post_setup_readme(h, body, c):  # the channel engine's README, in the PC's own viewer
     f = pcsetup.engine_readme(c) if c else ""
     if not f: return {"error": "no README"}, 404
-    os.startfile(f)
+    system.open_path(f)
     return {"ok": True}
 
 
@@ -313,7 +323,7 @@ def post_open(h, body, c):  # only the deliveries root or a known episode/delive
         ep = next((e for e in episodes.scan(c) if e[0] == body.get("slug")), None)
         if ep: target = ep[1] if body.get("which") == "folder" else episodes.collect(c, ep[0], ep[2])  # collect: the links exist even if no delivery pass ran yet
     os.makedirs(target, exist_ok=True) if target.startswith(config.ENTREGAS) else None
-    os.startfile(target)
+    system.open_path(target)
     return {"ok": True}
 
 
@@ -321,7 +331,7 @@ def post_open(h, body, c):  # only the deliveries root or a known episode/delive
 def post_reveal(h, body, c):  # open Explorer with the file selected
     p = str(body.get("p", ""))
     if not (episodes.readable(p) and os.path.isfile(p)): return {"error": "not found"}, 404
-    subprocess.Popen(f'explorer /select,"{os.path.normpath(p)}"')
+    system.reveal(p)
     return {"ok": True}
 
 
@@ -382,14 +392,23 @@ def post_note_delete(h, body, c, lanes_folder, folder):
     return {"ok": True} if editor.delete_note(folder, str(body.get("id", ""))) else ({"error": "unknown note"}, 404)
 
 
+BRAND_VIDEO = "project.json"  # what a brand video's notes name as their video
+
+
 @route(POST, "/api/note_frame")
 @in_episode
 def post_note_frame(h, body, c, lanes_folder, folder):
     v = str(body.get("video", ""))
-    still = v.lower().endswith(".png") and os.path.normcase(os.path.realpath(v)) in {
-        os.path.normcase(os.path.realpath(f["path"])) for f in episodes.assets(c, body["slug"], lanes_folder)["stills"]["tries"]}  # a loose frame of this episode
-    if not (episodes.readable(v) and (v.lower().endswith(".mp4") or still)): return {"error": "forbidden"}, 403
+    if brand_of(c):  # a brand video has no mp4 while it is edited: the frame is drawn from its layers
+        if v != BRAND_VIDEO: return {"error": "forbidden"}, 403
+        try: t = max(0.0, float(body.get("t") or 0))
+        except (TypeError, ValueError): return {"error": "bad time"}, 400
+    else:
+        still = v.lower().endswith(".png") and os.path.normcase(os.path.realpath(v)) in {
+            os.path.normcase(os.path.realpath(f["path"])) for f in episodes.assets(c, body["slug"], lanes_folder)["stills"]["tries"]}  # a loose frame of this episode
+        if not (episodes.readable(v) and (v.lower().endswith(".mp4") or still)): return {"error": "forbidden"}, 403
     if not any(n["id"] == body.get("id") for n in editor.load_notes(folder)): return {"error": "unknown note"}, 404
+    if brand_of(c): v = render.frame(lanes_folder, [t])["frames"][0]
     frames = [int(f) for f in (body["frames"] if isinstance(body.get("frames"), list) else [body.get("frame", 0)])][:16]
     return {"imgs": editor.note_frame(folder, os.path.realpath(v), frames, body.get("drawings") or body.get("drawing"), body["id"],
                                        keep=bool(body.get("keep")), redo=body.get("redo") or (), strokes=body.get("strokes"))}
@@ -399,7 +418,8 @@ def post_note_frame(h, body, c, lanes_folder, folder):
 @in_episode
 def post_notes_send(h, body, c, lanes_folder, folder):  # one message to the episode's own conversation; notes stay open if it fails
     sl = body["slug"]
-    tl = editor.timeline(c["id"], lanes_folder, episodes.assets(c, sl, lanes_folder), None) or {"lanes": {}}
+    tl = ({"lanes": brands.note_lanes(project.load(lanes_folder)[0])} if brand_of(c) else
+          editor.timeline(c["id"], lanes_folder, episodes.assets(c, sl, lanes_folder), None)) or {"lanes": {}}
     stills = {f["name"]: f["path"] for f in episodes.assets(c, sl, lanes_folder)["stills"]["tries"]}
     try: n = editor.send(folder, tl["lanes"], set(body.get("ids") or []), sessions.conv(c["id"], sl).say, stills, config.L)
     except Exception as e: return {"error": str(e)}, 500
@@ -557,7 +577,7 @@ def post_engine_export(h, body, c):
     if not c or c.get("layout") != "generic": return {"error": "unknown channel"}, 400
     try: out, n, size, warn = channels.export_engine(c)
     except (ValueError, OSError) as e: return {"error": str(e)}, 400
-    if body.get("reveal"): subprocess.Popen(f'explorer /select,"{os.path.normpath(out)}"')
+    if body.get("reveal"): system.reveal(out)
     return {"path": out, "files": n, "size": size, "warnings": warn}
 
 
@@ -666,3 +686,10 @@ def s_approve(body, s):
           config.L(f"Aprovei a etapa {gate} do episódio {slug} no Video Studio (gravado em episode.json). Pode seguir.",
             f"I approved the {en_g} step of episode {slug} in Video Studio (saved in episode.json). Go ahead.",
             f"Aprobé la etapa {es_g} del episodio {slug} en Video Studio (guardado en episode.json). Puedes seguir."))
+
+
+def brand_of(c):
+    return c if brands.is_brand(c) else None
+
+
+import routes_brand  # noqa: E402,F401  simple mode's paths, put in the same tables (it imports this module)

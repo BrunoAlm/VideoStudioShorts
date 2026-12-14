@@ -121,17 +121,32 @@ def set_word(folder, old, new, t0, video=None):
     return hit
 
 
+def flashes(yavg, fps, jump=60, most=3):
+    """Light pops (a lamp glitch, one stray white frame): a run of 1-3 frames more than `jump` luma levels above the mean
+    of the 3 frames before it and of the 3 after it. A cut to a brighter shot never comes back down, so it is no flash."""
+    out, i, n = [], 3, len(yavg)
+    while i < n - 3:
+        before, j = sum(yavg[i - 3:i]) / 3, i
+        while j < n and yavg[j] - before > jump: j += 1
+        if i < j <= i + most and j + 3 <= n:
+            after = sum(yavg[j:j + 3]) / 3
+            if all(y - after > jump for y in yavg[i:j]):
+                out.append({"t": round(i / fps, 3), "t1": round(j / fps, 3), "kind": "flash", "text": "Clarão rápido (piscada de luz)"})
+        i = max(j, i + 1)
+    return out
+
+
 def issues(path, cache_dir):
-    """Problems any video can have, found by ffmpeg in one decode: black frames, frozen picture, silence, and the
-    loudness of the whole mix. {"items": [{t, t1, kind, text}], "lufs", "peak"}; cached per file version."""
-    c = os.path.join(cache_dir, hashlib.md5(f"issues2{path}{os.path.getmtime(path)}".encode()).hexdigest() + ".json")
+    """Problems any video can have, found by ffmpeg in one decode: black frames, frozen picture, light flashes, silence,
+    and the loudness of the whole mix. {"items": [{t, t1, kind, text}], "lufs", "peak"}; cached per file version."""
+    c = os.path.join(cache_dir, hashlib.md5(f"issues3{path}{os.path.getmtime(path)}".encode()).hexdigest() + ".json")
     try:
         with open(c) as f: return json.load(f)
     except (OSError, ValueError): pass
     try:
         with FF:
             r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path,
-                                "-vf", "blackdetect=d=0.25:pix_th=0.08,freezedetect=n=-55dB:d=2", "-af", "silencedetect=n=-45dB:d=0.7,ebur128=peak=true",
+                                "-vf", "blackdetect=d=0.25:pix_th=0.08,freezedetect=n=-55dB:d=2,signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-af", "silencedetect=n=-45dB:d=0.7,ebur128=peak=true",
                                 "-f", "null", "-"], capture_output=True, text=True, errors="replace", creationflags=NOWIN)
     except OSError as e: return {"items": [], "lufs": None, "peak": None, "error": str(e)}  # no ffmpeg: nothing cached, next open tries again
     err = r.stderr
@@ -142,6 +157,8 @@ def issues(path, cache_dir):
         starts = [float(x) for x in re.findall(a + r":\s*(-?[\d.]+)", err)]
         ends = [float(x) for x in re.findall(b + r":\s*(-?[\d.]+)", err)]
         items += [{"t": max(0.0, s), "t1": e, "kind": kind} for s, e in zip(starts, ends + [None] * len(starts)) if e is not None]
+    fps = float(m.group(1)) if (m := re.search(r"Video:.*?, ([\d.]+) fps", err)) else 30.0
+    items += flashes([float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", err)], fps)
     summ = err[err.rfind("Summary:"):] if "Summary:" in err else ""
     lufs = float(m.group(1)) if (m := re.search(r"I:\s*(-?[\d.]+) LUFS", summ)) else None
     peak = float(m.group(1)) if (m := re.search(r"Peak:\s*(-?[\d.]+|-inf) dBFS", summ)) and m.group(1) != "-inf" else None

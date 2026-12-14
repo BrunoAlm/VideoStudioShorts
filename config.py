@@ -2,7 +2,7 @@
 
 It imports no module that reads it (episodes, sessions, routes...), so every one of them can.
 """
-import editor
+import editor, system
 import urllib.request
 import ipaddress, json, os, re
 
@@ -45,10 +45,7 @@ EXAMPLE = os.path.join(ROOT, "examples", "starter")  # an engine pack as a folde
 LANGS = {"pt": "pt-BR", "en": "English", "es": "español"}  # UI language -> the language Claude speaks
 
 
-try:
-    import ctypes
-    OS_LANG = {0x16: "pt", 0x0A: "es"}.get(ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF, "en")
-except (AttributeError, OSError): OS_LANG = "en"  # not Windows
+OS_LANG = system.ui_language()
 
 
 def load_prefs():
@@ -56,7 +53,7 @@ def load_prefs():
         with open(PREFS, encoding="utf-8") as f: p = json.load(f)
     except (OSError, ValueError): p = {}
     p = p if isinstance(p, dict) else {}
-    p.setdefault("lang", OS_LANG)  # nothing chosen yet: the language of Windows; the UI reads its language from here too
+    p.setdefault("lang", OS_LANG)  # nothing chosen yet: the language of the OS; the UI reads its language from here too
     return p
 
 
@@ -89,9 +86,12 @@ def load_keys():
 os.environ.update(load_keys())  # Claude and the engines are child processes: they inherit the keys
 
 
+APP_KEYS = {"DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "FREESOUND_API_KEY", "ELEVENLABS_API_KEY"}  # the app's own (providers, library, connectors): settable with no channel declaring them
+
+
 def set_key(name, value, allowed):
-    """Save one key a channel declares (needs.env) and put it in this process's environment; "" removes it."""
-    if name not in allowed or not KEY_NAME.fullmatch(name) or NOT_KEY.fullmatch(name): raise ValueError("unknown key")
+    """Save one key a channel declares (needs.env) or the app uses (APP_KEYS) and put it in this process's environment; "" removes it."""
+    if name not in allowed and name not in APP_KEYS or not KEY_NAME.fullmatch(name) or NOT_KEY.fullmatch(name): raise ValueError("unknown key")
     value = str(value or "").strip()
     if len(value) > 500 or any(ch in value for ch in "\r\n\0"): raise ValueError("bad value")
     k = load_keys(); old = k.pop(name, None)

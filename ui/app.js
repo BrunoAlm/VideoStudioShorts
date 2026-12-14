@@ -49,7 +49,7 @@ const sideAll = () => DATA.channels.forEach(ch => sideAgents({ ch }));
 function mkState(ch, key) {
   const msgs = document.createElement('div');
   msgs.className = 'msgs'; msgs.hidden = true;
-  msgs.innerHTML = `<p class="empty"><strong>${esc(ch.name)}</strong>${I18N.t(anEp(key.split(':')[1]) ? 'Pergunte sobre os números desta aba: esta conversa é só dela. Tudo que o Claude quiser rodar aparece aqui para você aprovar.' : 'Peça um episódio novo ou continue um da aba Episódios. Tudo que o Claude quiser rodar aparece aqui para você aprovar.')}</p>`;  // inside .msgs, which the page translator skips
+  msgs.innerHTML = `<p class="empty"><strong>${esc(ch.name)}</strong>${I18N.t(ch.kind === 'brand' ? 'Peça qualquer mudança no vídeo, com suas palavras. O Claude muda os arquivos deste vídeo sozinho; qualquer outra coisa aparece aqui para você aprovar.' : anEp(key.split(':')[1]) ? 'Pergunte sobre os números desta aba: esta conversa é só dela. Tudo que o Claude quiser rodar aparece aqui para você aprovar.' : 'Peça um episódio novo ou continue um da aba Episódios. Tudo que o Claude quiser rodar aparece aqui para você aprovar.')}</p>`;  // inside .msgs, which the page translator skips
   $('#msgs-wrap').appendChild(msgs);
   const st = {
     ch, key, ep: key.split(':')[1] === 'new' ? null : key.split(':')[1], msgs, nodes: new Map(),
@@ -67,7 +67,7 @@ const cs = () => isCh(cur) ? stOf(keyOf(cur)) : null;  // the conversation on sc
 const isCur = st => isCh(cur) && S[keyOf(cur)] === st;
 // Analytics (_numbers), Análises (_analytics: Claude's channel analysis), one video (_an_<id>) or a comparison (_cmp_<id>.<id>...): each its own tab and chat
 const anEp = ep => ep === '_analytics' || ep === '_numbers' || /^_an_[\w-]{11}$|^_cmp_[\w-]{11}(\.[\w-]{11}){1,7}$/.test(ep || '');
-const epName = st => st.ep === '_style' ? 'Estilo do canal' : st.ep === '_numbers' ? 'Analytics' : st.ep === '_analytics' ? 'Análises' : st.ep?.startsWith('_cmp_') ? 'Comparar vídeos' : anEp(st.ep) ? window.anTitle?.(st) || 'Vídeo' : st.ep ? st.ep.replace(/_/g, ' ') : 'Episódio novo';
+const epName = st => st.ep === '_style' ? 'Estilo do canal' : st.ep === '_marca' ? 'Marca' : st.ep === '_numbers' ? 'Analytics' : st.ep === '_analytics' ? 'Análises' : st.ep?.startsWith('_cmp_') ? 'Comparar vídeos' : anEp(st.ep) ? window.anTitle?.(st) || 'Vídeo' : st.ep ? st.ep.replace(/_/g, ' ') : 'Episódio novo';
 const api = (url, body = {}, st = cs()) => post(url, { ch: st.ch.id, ep: st.ep || 'new', ...body });
 function resetState(k) {
   const st = S[k];
@@ -239,7 +239,8 @@ addEventListener('keydown', e => {
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('#composer').requestSubmit(); } });
 input.addEventListener('input', () => { const st = cs(); if (st) { st.draft = input.value; store.set('ss.draft.' + st.key, input.value); } });
 $('#stop').onclick = () => { cs().stopped = true; api('/api/interrupt', { }); };
-$('#model').onchange = e => api('/api/model', { model: e.target.value });
+$('#model').onchange = e => api('/api/model', { model: e.target.value === 'fable' ? 'claude-fable-5-2' : e.target.value });
+$('#ch-settings').onclick = () => { $('#chat-menu').hidePopover(); ChannelSettings.open(cur); };
 $('#effort').onchange = e => api('/api/effort', { effort: e.target.value });
 $('#open-conv').onclick = async () => {
   $('#work-pop').hidePopover();
@@ -349,7 +350,7 @@ const H = {
     addNode(st, e.id, { kind: 'shell', title: e.desc || 'Processo', sub: e.cmd || 'em segundo plano', state: 'running' });
     sideAgents(st);
   },
-  model(st, e) { st.nodes.get('claude').model = e.model; if (isCur(st)) $('#model').value = e.model; },
+  model(st, e) { st.nodes.get('claude').model = e.model; if (isCur(st)) $('#model').value = shortModel(e.model) || 'opus'; },
   user(st, e) { addMsg(st, md(e.text), 'msg user' + (e.hist ? ' hist' : '')); },
   attached(st, e) { addMsg(st, esc(I18N.t(`Conversa aberta de ${e.cwd.split(/[\\/]/).filter(Boolean).pop()}. As mensagens mais claras abaixo são o fim dela.`)), 'sep'); },
   text(st, e) {
@@ -568,7 +569,7 @@ function chatWho() {
   const st = cs(), w = $('#chat-who');
   if (!st || !w) return;
   const [t, n] = st.ep === '_analytics' ? ['chat da análise do canal', ''] : st.ep === '_numbers' ? ['chat dos números do canal', ''] : st.ep?.startsWith('_cmp_') ? ['chat da comparação', ''] : anEp(st.ep) ? ['chat do vídeo', window.anVTitle?.(st) || '']
-    : st.ep === '_style' ? ['chat do estilo do canal', ''] : st.ep ? ['chat do episódio', epName(st)] : ['chat do episódio novo', ''];
+    : st.ep === '_style' ? ['chat do estilo do canal', ''] : st.ep === '_marca' ? ['chat da marca', ''] : st.ep ? [st.ch.kind === 'brand' ? 'chat do vídeo' : 'chat do episódio', epName(st)] : ['chat do episódio novo', ''];
   setHtml(w, `${esc(I18N.t(t))}${n ? ` <span class="no-i18n">${esc(n)}</span>` : ''}`);
   w.title = `${I18N.t(t)}${n ? ' ' + n : ''}`;
 }
@@ -710,6 +711,7 @@ const VIEWS = { overview: ['Canais', 'Os números do YouTube de todos os canais 
   ideas: ['Ideias', 'Vídeos do nicho que fizeram muito mais views que a média, e a fila de temas de cada canal', 'ideasPaint'],
   setup: ['Configuração', 'O que este PC precisa para fazer vídeos, com um botão para cada coisa que falta', 'setupPaint'] };
 function show(id, t = 'episodes') {
+  window.Simple?.hide();
   cur = id;
   store.set('ss.cur', id);
   document.querySelectorAll('#side .side-item').forEach(b => b.setAttribute('aria-current', String(b.dataset.ch === id || b.dataset.view === id)));
@@ -737,8 +739,9 @@ function show(id, t = 'episodes') {
   const c = DATA.channels.find(c => c.id === id);
   $('#title').textContent = c.name; $('#title').title = c.about; $('#about').textContent = c.about; $('#crumb-ch').textContent = c.name;
   for (const v in VIEWS) $('#' + v).hidden = true;
-  input.placeholder = `Ex.: vamos fazer um ${c.name} novo sobre…`;
+  input.placeholder = c.kind === 'brand' ? 'Ex.: deixe a chamada mais curta e use a foto do café no começo' : `Ex.: vamos fazer um ${c.name} novo sobre…`;
   showConv();
+  if (c.kind === 'brand') return Simple.show(c);  // a business brand: simple mode (simple.js)
   setTab(t);
 }
 // show the current episode's conversation; the others keep working out of sight
@@ -889,6 +892,7 @@ function epCard(ch, ep, home) {
 function epOf(ch) {
   const eps = DATA.channels.find(c => c.id === ch)?.episodes || [];
   const want = store.get('ss.ep.' + ch, null);
+  if (DATA.channels.find(c => c.id === ch)?.kind === 'brand') return want || null;  // simple mode picks the video itself
   if (want === '') return null;  // "Novo episódio" until one is picked
   if (want === '_style' && DATA.channels.find(c => c.id === ch)?.study) return want;  // a new channel's style conversation
   if (anEp(want)) return want;  // the channel's numbers and Claude's analysis of them, or one video's
@@ -1060,12 +1064,14 @@ const SUGG = {
   final: [['Onde estamos?', 'Onde o episódio está agora e o que falta? Responda em 3 linhas.'], ['Quanto falta?', 'Quanto falta para o final ficar pronto?']],
   post: [['Título e descrição', 'Escreva 3 opções de título e uma descrição com hashtags para postar este vídeo.']],
   an: [['Resumo', 'Resuma estes números em 3 linhas: o que funcionou e o que não.'], ['Próximo vídeo', 'Com base nestes números, o que mudar no próximo vídeo?']],
+  brand: [['Chamada mais forte', 'Proponha 3 chamadas mais fortes para o começo do vídeo e use a melhor.'], ['Texto do post', 'Escreva o texto do post do Instagram com 5 hashtags em post.txt.'],
+          ['Mais curto', 'Deixe o vídeo uns 20% mais curto sem perder a oferta.']],
 };
 function suggPaint() {
   const st = cs(), box = $('#sugg'), es = st?.ep && STAT[st.ch.id]?.[st.ep];
   if (!st) return;
   const SS = es && stepStates(es, st.ep, st.ch.id);
-  box.dataset.k = anEp(st.ep) ? 'an' : !st.ep ? 'new' : st.ep[0] === '_' ? '' : !SS ? 'idea' : STEPS.find(x => SS[x.id] === 'cur' || SS[x.id] === 'wait')?.id || '';
+  box.dataset.k = st.ch.kind === 'brand' ? (st.ep ? 'brand' : '') : anEp(st.ep) ? 'an' : !st.ep ? 'new' : st.ep[0] === '_' ? '' : !SS ? 'idea' : STEPS.find(x => SS[x.id] === 'cur' || SS[x.id] === 'wait')?.id || '';
   setHtml(box, (SUGG[box.dataset.k] || []).map(([l], i) => `<button type="button" class="sugg-b" data-sugg="${i}">${esc(I18N.t(l))}</button>`).join(''));
 }
 $('#sugg').onclick = e => { const b = e.target.closest('[data-sugg]'); if (b) prefill(I18N.t(SUGG[$('#sugg').dataset.k][+b.dataset.sugg][1])); };
@@ -1583,8 +1589,9 @@ $('#study').addEventListener('click', e => {
   chatOff(false); input.focus();
 });
 // "Excluir estilo": the channel leaves the app; its folder and skill go to the Recycle Bin (app.delete_channel)
-async function delChannel(ch) {
-  if (!confirm(I18N.t(`Excluir o canal ${ch.name}? A pasta do canal, os episódios e a skill vão para a Lixeira.`))) return;
+async function delChannel(ch) {  // also "Excluir marca" (simple.js)
+  if (!confirm(I18N.t(ch.kind === 'brand' ? `Excluir a marca ${ch.name}? A pasta da marca, o kit e os vídeos vão para a Lixeira.`
+    : `Excluir o canal ${ch.name}? A pasta do canal, os episódios e a skill vão para a Lixeira.`))) return;
   const r = await post('/api/channel_delete', { ch: ch.id }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok) return alert(I18N.t(j.error || 'Sem resposta do app.'));
   for (const k of [...OPEN]) if (k.startsWith(ch.id + ':')) closeTab(k);
@@ -1617,6 +1624,7 @@ $('#newch-import').onclick = () => { $('#newch-file').value = ''; $('#newch-file
 $('#newch-file').onchange = () => $('#newch-file').files[0] && installPack($('#newch-file').files[0]);
 $('#newch-example').onclick = () => installPack(null, 'example=1');
 $('#wel-new').onclick = () => $('#new-ch').click();
+$('#new-brand').onclick = $('#wel-brand').onclick = () => Simple.newBrand();
 $('#wel-example').onclick = () => { $('#new-ch').click(); installPack(null, 'example=1'); };  // in the dialog, so an error shows there
 // a pack file the user picked, or (example=1) the example channel that ships with the app
 async function installPack(file, q = '') {
@@ -1812,6 +1820,7 @@ function railItem(ch) {
   SSE = new EventSource('/events');
   SSE.onmessage = m => {
     const e = JSON.parse(m.data);
+    if (e.ev === 'export') return window.Simple?.onExport(e);
     if (!e.k) return;
     if (!isCh(e.k.split(':')[0])) return LATE.push(m);  // a channel made after this page loaded: replayed once /api/state lists it
     if (e.ev === 'episode' && S[e.old]) {  // adopted: move the new episode's state to its slug
@@ -1819,5 +1828,6 @@ function railItem(ch) {
       S[e.k] = S[e.old]; delete S[e.old];
     }
     H[e.ev]?.(stOf(e.k), e);
+    window.Simple?.onEvent(e);
   };
 })();

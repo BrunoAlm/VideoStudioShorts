@@ -57,9 +57,9 @@ window.Stills = (() => {
 
 window.Editor = (() => {
   const q = s => document.querySelector(s);
-  const video = q('#ed-video'), tlc = q('#ed-tl'), safeC = q('#ed-safe-c'), drawC = q('#ed-draw');
-  const E = { ch: null, slug: null, tl: null, notes: [], inT: null, outT: null, view: { a: 0, b: 1 }, rate: 1,
-    peaks: {}, nudges: {}, nudgeNote: {}, editing: null, pending: 0, pen: 'pen', loading: 0, ioHist: [] };
+  const video = q('#ed-video'), safeC = q('#ed-safe-c'), drawC = q('#ed-draw');
+  const E = { ch: null, slug: null, tl: null, notes: [], inT: null, outT: null, rate: 1, sel: null, adds: {},
+    nudges: {}, nudgeNote: {}, editing: null, pending: 0, pen: 'pen', loading: 0, ioHist: [] };
   const v2 = q('#ed-video2'), cmp = { tl: null, mode: 'side' };  // compare: the other version, side by side or under a wipe
   const STEM = { voice: 'Voz', sfx: 'SFX', music: 'Música', mix: 'Mix' };
   const BLOCK = 'rgba(10, 12, 16, .55)';
@@ -112,7 +112,8 @@ window.Editor = (() => {
     setStill(null);
     if (!sameEp) {
       if (E.editing) closeForm();
-      Object.assign(E, { inT: null, outT: null, ioHist: [], nudges: {}, nudgeNote: {}, peaks: {}, notes: [], view: { a: 0, b: E.tl.video.duration } });
+      Object.assign(E, { inT: null, outT: null, ioHist: [], nudges: {}, nudgeNote: {}, adds: {}, notes: [], sel: null, iss: null });
+      tl?.io(null, null); tl?.fit();
       Object.assign(live, { on: false, buf: null, K: null });
     }
     empty(false);
@@ -121,24 +122,18 @@ window.Editor = (() => {
     q('#ed-ver').innerHTML = E.tl.videos.map(v => `<option value="${esc(v.path)}"${v.path === E.tl.video.path ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
     q('#ed-stale').hidden = !E.tl.stale;
     q('#ed-fq').hidden = !E.tl.commands?.includes('frame');
-    E.iss = null; E.ret = null;
+    E.iss = null; renderChecks();
     if (E.tl.lanes.stills?.length) Stills.load(ch, slug);  // their ✓/✗ colour the marks on the Cenas lane
     cmpFill();
     mixer();
     loadNotes();
     loadPeaks().then(loadIssues);  // one ffmpeg job at a time: the checks decode after the waveforms
-    loadRet();
-    layout();
+    layout(); paint();
   }
   async function loadIssues() {
     const still = mine(), p = E.tl?.video.path; if (!p) return;
     const r = await fetch('/api/issues?p=' + encodeURIComponent(p)), d = r.ok && await r.json();
-    if (still() && d) { E.iss = d; draw(); }
-  }
-  async function loadRet() {  // the retention curve, on a posted episode's final cut only
-    if (!E.tl.yt || /^test/i.test(E.tl.video.name)) return;
-    const still = mine(), r = await fetch(`/api/yt/retention?ch=${E.ch}&slug=${encodeURIComponent(E.slug)}`), d = r.ok && await r.json();
-    if (still() && d?.curve?.length) { E.ret = d.curve; draw(); }
+    if (still() && d) { E.iss = d; renderChecks(); paint(); }
   }
   // ---------- a loose frame (still) on the stage: notes and drawings like a video frame, ✓/✗ like the Teste page ----------
   async function showStill(ch, slug, want) {  // want: the still's path or file name
@@ -147,7 +142,7 @@ window.Editor = (() => {
     const list = a ? epFiles(a).stills : [], f = list.find(x => x.path === want || x.name === want) || list[0];  // newest first, as on the Teste page
     if (ch !== E.ch || slug !== E.slug) {
       if (E.editing) closeForm();
-      Object.assign(E, { ch, slug, tl: null, notes: [], inT: null, outT: null, ioHist: [], nudges: {}, nudgeNote: {}, peaks: {}, musicNote: null });
+      Object.assign(E, { ch, slug, tl: null, notes: [], inT: null, outT: null, ioHist: [], nudges: {}, nudgeNote: {}, adds: {}, musicNote: null, sel: null });
       mix.db = {};  // volumes are per episode: the music note goes with them
       Object.assign(live, { on: false, buf: null, K: null });
       video.removeAttribute('src'); video.load();
@@ -160,7 +155,7 @@ window.Editor = (() => {
   }
   function setStill(f) {
     if (E.editing && E.still !== f) closeForm();
-    E.still = f; q('#editor').classList.toggle('still-mode', !!f); q('#ed-zoom').disabled = !!f;
+    E.still = f; q('#editor').classList.toggle('still-mode', !!f);
     if (f) { q('#ed-img').src = f.url; tab('ed-pane-notes'); paintStill(); }
     else if (video.videoWidth) video.dispatchEvent(new Event('loadedmetadata'));  // back to the video: the frame takes its shape again (app.js)
     layout(); renderNotes();
@@ -201,7 +196,7 @@ window.Editor = (() => {
     msg(r.ok ? `${(await r.json()).sent} avaliação(ões) enviada(s) para a conversa deste episódio.` : 'O envio falhou. As avaliações continuam guardadas.');
     Stills.load(E.ch, E.slug);
   });
-  document.addEventListener('stills', () => { paintStill(); draw(); });
+  document.addEventListener('stills', () => { paintStill(); paint(); });
 
   function empty(on) {
     q('#ed-empty').hidden = !on;
@@ -214,58 +209,204 @@ window.Editor = (() => {
     const still = mine(), r = await fetch(`/api/notes?ch=${E.ch}&slug=${encodeURIComponent(E.slug)}`), notes = r.ok ? await r.json() : [];
     if (!still()) return;
     E.notes = notes;
-    renderNotes(); draw();
+    renderNotes(); paint();
   }
-  async function loadPeaks() {
-    const stems = E.tl.lanes.stems || {}, still = mine();
-    const want = Object.keys(stems).length ? Object.entries(stems).map(([k, u]) => [k, pathOf(u)]) : [['video', E.tl.video.path]];
-    for (const [k, p] of want) {
-      if (E.peaks[k]?.p === p) continue;
-      const r = await fetch('/api/peaks?p=' + encodeURIComponent(p));
-      const d = r.ok && await r.json();
-      if (!still()) return;
-      if (d) { E.peaks[k] = { p, d }; draw(); }
-    }
+  // ---------- filmstrip and waveforms for the timeline, fetched once per file (url carries the file's mtime) ----------
+  const media = {}, durs = {};
+  function info(url) {
+    return media[url] ||= (async () => {
+      const p = encodeURIComponent(pathOf(url)), get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+      const got = await get('/api/peaks?p=' + p), pk = got || [], st = url === E.tl?.video.url ? await get('/api/strip?p=' + p) : null;
+      if (!got) delete media[url];  // a failed read is asked again next time, not kept empty
+      durs[url] = pk.length / 100;
+      return { strip: st?.url || null, peaks: pk.map(([a, b]) => Math.max(-a, b) / 127), per_s: 100, dur: durs[url] };
+    })();
+  }
+  async function loadPeaks() {  // one ffmpeg job at a time: picture and stems first, then the effects (their lengths)
+    const still = mine(), L = E.tl.lanes;
+    const urls = [E.tl.video.url, ...Object.values(L.stems || {}), ...new Set([...(L.sfx || []), ...(L.beds || [])].map(s => s.url).filter(Boolean))];
+    for (const u of urls) { await info(u); if (!still()) return; }
+    paint();
   }
 
-  // ---------- lanes on one canvas ----------
-  const GUT = 84, RULER = 20;
-  let W = 0, H = 0, rows = [];
-  function lanes() {
-    const L = E.tl?.lanes || {}, out = [['ruler', RULER]];
-    if (L.shots?.length) out.push(['shots', 28]);
-    if (L.beats?.length) out.push(['beats', 28]);
-    if (L.words?.length) out.push(['words', 26]);
-    if (L.words?.length && L.beats?.length) out.push(['pace', 22]);
-    if (L.sfx?.length || L.beds?.length) out.push(['sfx', 44]);
-    for (const k of Object.keys(E.peaks)) out.push(['wave:' + k, 34]);
-    if (E.ret) out.push(['ret', 40]);
-    if (checks().length || E.iss) out.push(['issues', 26]);
-    out.push(['notes', 30]);
-    const base = out.reduce((s, [, h]) => s + h, 0), room = q('.ed-tl').clientHeight;  // a taller panel stretches the lanes (up to 3x)
-    const f = room > base ? Math.min(3, (room - RULER) / (base - RULER)) : 1;
-    let y = 0; rows = out.map(([id, h]) => { const r = { id, y, h: id === 'ruler' ? h : Math.floor(h * f) }; y += r.h; return r; });
-    return y;
+  // ---------- the timeline: the brand editor's (timeline.js). Everything is read only but the effects: moved, added
+  // or removed, an effect is heard at once (live SFX) and becomes a note; Claude writes it into the episode. ----------
+  const short = f => f.split(/[\\/]/).pop().replace(/\.\w+$/, '');  // C:\...\pop_plop.wav -> pop_plop (the tooltip keeps the path)
+  let tl = null, dragM = null;
+  const TL = () => tl ||= Timeline(q('#ed-tlx'), { base: '', info, known: () => null, say: msg, dragging: () => dragM,
+    seek: t => { video.pause(); video.currentTime = Math.max(0, Math.min(dur(), t)); draw(); },
+    pick: id => { E.sel = id; tl.select(id); }, commit, menu, dbl, pin, mark: k => { key(k); draw(); },
+    tools: { text: false, split: false, newTrack: false } });
+  const cueDur = s => Math.min(/oosh/.test(s.file) ? 4 : 1.6, durs[s.url] || 0.5);
+  function project() {
+    const L = E.tl.lanes, v = E.tl.video, D = dur(), out = [], stems = L.stems || {}, cues = (L.sfx || []).filter(s => s.t != null);
+    const track = (id, kind, label, clips, more = {}) => clips.length && out.push({ id, kind, label: I18N.t(label), clips, ...more });
+    const shots = L.shots?.length ? L.shots : [{ id: v.name, t0: 0, t1: D }];
+    track('words', 'overlay', 'Fala', (L.words || []).map((w, i, ws) => ({ id: 'w' + i, type: 'text', text: w.w, at: w.t0, dur: Math.max(0.04, Math.min(w.t1, ws[i + 1]?.t0 ?? w.t1) - w.t0), ro: true,
+      title: `${w.w} · ${I18N.t('duplo clique corrige a legenda')}` })), { ro: true });
+    track('beats', 'overlay', 'Beats', pace().map((b, i) => ({ id: 'b' + i, type: 'text', text: `${b.n} ${b.text || ''}`, at: b.t0, dur: b.t1 - b.t0, ro: true,
+      cls: b.wps > FAST ? 'bad' : b.wps > 3 ? 'warn' : '', title: tf('Beat {}: {} palavras por segundo', b.n, b.wps.toFixed(1)) })), { ro: true });
+    track('shots', 'visual', 'Cenas', shots.map((s, i) => ({ id: 's' + i, type: 'video', src: v.url, in: s.t0, at: s.t0, dur: s.t1 - s.t0, volume: 0, ro: true,
+      text: [s.id, s.set].filter(Boolean).join(' · '), cls: s.t1 - s.t0 > LONG_SHOT ? 'warn' : '' })), { ro: true });
+    for (const [k, url] of Object.entries(stems)) if (!(k === 'sfx' && cues.length))  // the effects stem is drawn cue by cue below
+      track(k, 'audio', STEM[k] || k, [{ id: 'a' + k, type: 'audio', src: url, at: 0, dur: D, ro: true, text: I18N.t(STEM[k] || k) }], { ro: true, muted: !!mix.mute[k] });
+    if (!Object.keys(stems).length) track('video', 'audio', 'Áudio', [{ id: 'av', type: 'audio', src: v.url, at: 0, dur: D, ro: true, text: v.name }], { ro: true, muted: !!E.vmute });
+    out.push({ id: 'fx', kind: 'audio', label: I18N.t('Efeitos'), lite: true, muted: !!mix.mute.sfx, clips: [
+      ...cues.filter(s => !E.nudges[s.i]?.rm).map(s => { const n = E.nudges[s.i] || {}, moved = n.dt || n.dg;
+        return { id: 'x' + s.i, type: 'audio', src: s.url, at: s.t + (n.dt || 0), dur: cueDur(s), fixed: true, text: short(s.file), cls: moved ? 'nudged' : '',
+          title: `${s.file} · ${db(s.gain_db + (n.dg || 0))} dB${moved ? ' · ' + I18N.t('ajustado') : ''}` }; }),
+      ...Object.entries(E.adds).map(([k, a]) => ({ id: 'n' + k, type: 'audio', src: a.url, at: a.t, dur: cueDur(a), fixed: true, text: short(a.file), cls: 'added',
+        title: `${a.file} · ${db(a.gain_db)} dB · ${I18N.t('novo')}` })),
+      ...(L.beds || []).map((b, i) => ({ id: 'd' + i, type: 'audio', src: b.url, at: b.t0, dur: b.t1 - b.t0, ro: true, text: short(b.file), title: b.file }))] });
+    return { duration: D, tracks: out };
   }
+  function marks() {  // on the ruler: the notes (their span too), the checks, the engine's stills with the user's ✓/✗
+    const R = Stills.get(E.ch, E.slug) || {};
+    return [...checks().map(k => ({ t: k.t, t1: k.t1, cls: 'chk' + (k.engine ? ' eng' : ''), title: `${k.text} · ${I18N.t('clique para virar nota')}`, check: k })),
+      ...(E.tl.lanes.stills || []).map(st => ({ t: st.t, cls: 'still ' + (R[st.name]?.r || ''), title: `${st.name} · ${I18N.t('clique para abrir o quadro solto')}`, still: st })),
+      ...E.notes.filter(n => !isStill(n) && shows(n)).map(n => { const [t, t1] = nt(n); return { t, t1, on: n.status === 'aberta', cls: 'n-' + n.status, title: n.text, note: n }; })];
+  }
+  function paint() {
+    if (!E.tl || E.still || !window.Timeline) return;
+    TL().marks(marks()); tl.render(project(), E.sel);
+  }
+  function pin(m) {
+    if (m.check) return checkNote(m.check);
+    if (m.still) return E.editing ? msg('Salve ou cancele a nota antes de trocar de quadro.') : showStill(E.ch, E.slug, m.still.path);
+    video.pause(); video.currentTime = m.t; draw();
+  }
+  // every change from the timeline: only the effects track takes them
+  function commit(op) {
+    for (const [id, v] of Object.entries(op.tracks || {})) if ('muted' in v) {
+      const k = id === 'fx' ? 'sfx' : id;
+      if (k === 'video') E.vmute = video.muted = v.muted;
+      else { mix.mute[k] = v.muted; levels(); q(`#ed-mixer .ed-stem[data-k="${k}"] [data-m]`)?.setAttribute('aria-pressed', String(v.muted)); }
+    }
+    for (const [id, ch] of Object.entries(op.changes || {})) if (ch.at != null) moveCue(id, ch.at);
+    for (const id of op.remove || []) dropCue(id);
+    for (const a of op.add || []) if (a.track === 'fx' && a.clip.type === 'audio') addCue(a.clip.src, a.clip.at);
+    if (op.newtrack || op.add?.some(a => a.track !== 'fx')) msg('Aqui só os efeitos mudam: solte o som na trilha Efeitos.');
+    paint();
+  }
+  const cueOf = id => id?.[0] === 'x' ? (E.tl.lanes.sfx || []).find(s => 'x' + s.i === id) : null;
+  const addOf = id => id?.[0] === 'n' ? E.adds[id.slice(1)] : null;
+  const toFrame = t => Math.max(0, Math.round(t * fps()) / fps());
+  function moveCue(id, at) {
+    const s = cueOf(id), a = addOf(id);
+    if (s) { (E.nudges[s.i] ||= { dt: 0, dg: 0 }).dt = toFrame(at) - s.t; saveNudge(s); }
+    else if (a) { a.t = toFrame(at); saveAdd(id.slice(1)); }
+    else return;
+    audition(at);
+  }
+  function dropCue(id) {
+    const s = cueOf(id), a = addOf(id);
+    if (s) { (E.nudges[s.i] ||= { dt: 0, dg: 0 }).rm = true; saveNudge(s); return; }
+    if (!a) return msg('Só os efeitos saem daqui.');
+    delete E.adds[id.slice(1)]; relive();
+    (a.saving || Promise.resolve()).then(() => a.note && post('/api/note_delete', { ch: E.ch, slug: E.slug, id: a.note }).then(loadNotes));  // after a save in flight
+    msg('Efeito novo tirado. A nota dele saiu.');
+  }
+  let addN = 0;
+  function addCue(url, at) {
+    const g = (E.tl.lanes.sfx || []).map(s => s.gain_db).sort((x, y) => x - y), k = String(++addN);
+    E.adds[k] = { file: pathOf(url), url, t: toFrame(Math.max(0, Math.min(dur(), at))), gain_db: g[g.length >> 1] ?? -8 };
+    info(url).then(paint);  // its length
+    saveAdd(k); audition(at);
+  }
+  function gain(id, d, later = 0) {
+    const s = cueOf(id), a = addOf(id);
+    if (s) { const n = E.nudges[s.i] ||= { dt: 0, dg: 0 }; n.dg += d; msg(`${s.file}: ${db(s.gain_db)} → ${db(s.gain_db + n.dg)} dB`); }
+    else if (a) { a.gain_db += d; msg(`${a.file}: ${db(a.gain_db)} dB`); }
+    else return;
+    relive(); clearTimeout(gainT.get(id));  // one timer per effect: a quick change on another effect never drops this save
+    gainT.set(id, setTimeout(() => { gainT.delete(id); s ? saveNudge(s) : saveAdd(id.slice(1)); paint(); }, later));
+  }
+  const gainT = new Map();
+  q('.ed-tl').addEventListener('wheel', e => {  // Alt + wheel on an effect: its volume
+    const id = e.altKey && e.target.closest('.tl-clip')?.dataset.id;
+    if (!cueOf(id) && !addOf(id)) return;
+    e.preventDefault(); gain(id, e.deltaY < 0 ? 1 : -1, 700);
+  }, { passive: false });
+  function dbl(c) {
+    if (c.id[0] === 'w') return fixWord(E.tl.lanes.words[+c.id.slice(1)]);
+    const s = cueOf(c.id);
+    if (s && E.nudges[s.i]) { delete E.nudges[s.i]; saveNudge(s); return paint(); }
+    video.pause(); video.currentTime = c.at; draw();
+  }
+  async function fixWord(w) {  // a caption fix: the word changes in the timing file, and a note asks Claude to redo the video
+    const nw = prompt(I18N.t('Corrigir a palavra da legenda:'), w.w)?.trim();
+    if (!nw || nw === w.w) return;
+    const r = await post('/api/word', { ch: E.ch, slug: E.slug, video: E.tl.video.name, path: E.tl.video.path, t0: w.t0, frame: frameAt(w.t0), old: w.w, w: nw });
+    if (!r.ok) return msg('A correção não salvou.');
+    const j = await r.json();
+    if (j.fixed) w.w = nw;
+    loadNotes();
+    msg(j.fixed ? 'Legenda corrigida no timeline. Uma nota pede ao Claude para refazer o vídeo.' : 'A correção virou uma nota para o Claude.');
+    if (j.fixed && E.tl.commands?.includes('test')) offerRun('test', 'O engine pode refazer o teste com a legenda nova, sem o Claude.');
+  }
+  // right click on anything of the timeline: a note on it (its span marked I/O), on the I/O range, or on that instant
+  function menu({ clip: c, t }) {
+    const L = E.tl.lanes, it = [], go = (label, run) => it.push({ label, run }), id = c?.id || '', i = +id.slice(1);
+    const on = (span, text, at = t) => () => noteFrom({ t: at, span, text }, !!span);
+    if (id[0] === 's' && L.shots?.[i]) { const s = L.shots[i]; go(tf('Nota na cena {}', s.id), on([s.t0, s.t1], `Cena ${s.id}: `)); }
+    if (id[0] === 'b') { const b = L.beats[i]; go(tf('Nota no beat {}', b.n), on([b.t0, b.t1], `Beat ${b.n}: `)); }
+    if (id[0] === 'w') { const w = L.words[i]; go(tf('Nota na palavra "{}"', w.w), on([w.t0, w.t1], `Fala "${w.w}": `)); go(I18N.t('Corrigir a palavra da legenda'), () => fixWord(w)); }
+    if (id[0] === 'd') { const b = L.beds[i]; go(tf('Nota em {}', short(b.file)), on([b.t0, b.t1], `${short(b.file)}: `)); }
+    if (cueOf(id) || addOf(id)) {
+      const s = cueOf(id) || addOf(id), nm = short(s.file);
+      go(tf('Nota no efeito {}', nm), on(null, `Efeito ${nm}: `, c.at));
+      go(I18N.t('Mais alto (+3 dB)'), () => gain(id, 3)); go(I18N.t('Mais baixo (−3 dB)'), () => gain(id, -3));
+      if (cueOf(id) && E.nudges[s.i]) go(I18N.t('Voltar ao original'), () => { delete E.nudges[s.i]; saveNudge(s); paint(); });
+      go(I18N.t('Tirar o efeito'), () => commit({ remove: [id] }));
+    }
+    if (id[0] === 'a') {
+      const k = id.slice(1), nm = I18N.t(STEM[k] || k);
+      go(tf('Nota em {} neste ponto', nm), on(null, `${nm}: `));
+      if (k === 'music' && ready()) { go(I18N.t('Música mais alta (+3 dB)'), () => musicVol(3)); go(I18N.t('Música mais baixa (−3 dB)'), () => musicVol(-3)); }
+    }
+    const rg = range();
+    if (rg) go(tf('Nota no trecho {}–{}', fmt(rg[0]), fmt(rg[1])), on(rg, ''));
+    go(tf('Nota neste ponto ({})', fmt(t)), on(null, ''));
+    return it;
+  }
+  // ---------- side tab Efeitos: the SFX library; drag one onto the Efeitos track, or double-click for the playhead ----------
+  let fxItems = [], hear = null, fxT = 0;
+  async function fxList(qs = '') {
+    const r = await fetch(`/api/library?kind=sfx&limit=120&q=${encodeURIComponent(qs)}`).catch(() => null), j = r?.ok ? await r.json() : { items: [] };
+    fxItems = j.items;
+    q('#ed-fx').innerHTML = fxItems.map((it, i) => `<li class="ed-fx-i" draggable="true" data-fx="${i}" title="${esc(it.path)}">
+        <button type="button" class="ed-ib" data-hear aria-label="${esc(tf('Ouvir {}', short(it.name)))}" title="${esc(I18N.t('Ouvir'))}"><svg viewBox="0 0 24 24"><path class="f" d="M8 5l11 7-11 7z"/></svg></button>
+        <span>${esc(short(it.name))}</span><small>${it.dur ? it.dur.toFixed(1) + ' s' : ''}</small></li>`).join('')
+      || `<li class="none">${esc(I18N.t(qs ? 'Nenhum efeito com essa palavra.' : 'A biblioteca de efeitos está vazia.'))}</li>`;
+  }
+  const fxOf = e => fxItems[e.target.closest('[data-fx]')?.dataset.fx];
+  q('#ed-fx').addEventListener('click', e => { const it = fxOf(e); if (it && e.target.closest('[data-hear]')) { hear?.pause(); hear = new Audio(it.url); hear.play().catch(() => {}); } });
+  q('#ed-fx').addEventListener('dblclick', e => { const it = fxOf(e); if (it && E.tl && !e.target.closest('[data-hear]')) { addCue(it.url, now()); paint(); } });
+  q('#ed-fx').addEventListener('dragstart', e => { const it = fxOf(e); if (!it) return; dragM = { kind: 'audio', rel: it.url, name: it.name }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', it.name); });
+  q('#ed-fx').addEventListener('dragend', () => { dragM = null; });
+  q('#ed-fx-q').addEventListener('input', e => { clearTimeout(fxT); fxT = setTimeout(() => fxList(e.target.value), 250); });
+  // ---------- side tab Checagem: every check, a click makes it a note ----------
+  function renderChecks() {
+    const ks = checks(), lu = E.iss?.lufs;
+    q('#ed-cc').textContent = ks.length;
+    q('#ed-chk').innerHTML = (lu != null ? `<li class="ed-chk-lufs">${esc(tf('Volume do vídeo: {} LUFS', lu.toFixed(1)))}</li>` : '')
+      + (ks.map((k, i) => `<li><button type="button" class="ed-chk${k.engine ? ' eng' : ''}" data-chk="${i}" title="${esc(I18N.t('Clique para virar nota'))}"><b>${fmt(k.t)}</b><span>${esc(k.text)}</span></button></li>`).join('')
+      || `<li class="none">${esc(I18N.t(E.iss ? 'Nada a apontar.' : 'Conferindo o vídeo…'))}</li>`);
+  }
+  q('#ed-chk').addEventListener('click', e => { const b = e.target.closest('[data-chk]'); if (b) checkNote(checks()[+b.dataset.chk]); });
+
   function layout() {
-    const h = lanes(), dpr = devicePixelRatio || 1;
-    W = tlc.clientWidth; H = h;
-    tlc.style.height = h + 'px'; tlc.width = W * dpr; tlc.height = h * dpr;
-    tlc.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
-    const fr = q('#ed-frame');
+    const dpr = devicePixelRatio || 1, fr = q('#ed-frame');
     for (const c of [safeC, drawC]) { c.width = fr.clientWidth * dpr; c.height = fr.clientHeight * dpr; c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0); c._w = fr.clientWidth; c._h = fr.clientHeight; }
     safe(); strokes(); draw();
   }
   const ro = new ResizeObserver(() => visible() && layout());
-  ro.observe(q('#editor')); ro.observe(q('.ed-tl')); ro.observe(q('#ed-frame'));  // the frame resizes with the side panel
-  const X = t => GUT + (t - E.view.a) / (E.view.b - E.view.a) * (W - GUT);
-  const T = x => E.view.a + (x - GUT) / (W - GUT) * (E.view.b - E.view.a);
-  const LABEL = { ruler: '', shots: 'Cenas', beats: 'Beats', words: 'Fala', sfx: 'Efeitos', notes: 'Notas', pace: 'Ritmo', ret: 'Retenção', issues: 'Checagem' };
+  ro.observe(q('#editor')); ro.observe(q('#ed-frame'));  // the frame resizes with the side panel
 
   // ---------- checks: ffmpeg's (black, frozen, silent, loudness), the engine's own, and pace rules from the lanes ----------
   const LONG_SHOT = 4, FAST = 3.8, HOOK = 3;  // seconds a shot may hold, words per second, seconds before the first cut
   const pace = () => { const L = E.tl?.lanes || {}; return (L.beats || []).map(b => ({ ...b, wps: beatWords(L, b).length / Math.max(0.3, b.t1 - b.t0) })); };
-  const KIND = { black: 'Tela preta', freeze: 'Imagem parada', silence: 'Silêncio', loud: 'Volume', hook: 'Gancho', fast: 'Fala rápida', long: 'Cena longa' };
+  const KIND = { black: 'Tela preta', freeze: 'Imagem parada', silence: 'Silêncio', loud: 'Volume', hook: 'Gancho', fast: 'Fala rápida', long: 'Cena longa', flash: 'Clarão rápido' };
   const tf = (tpl, ...a) => { let i = 0; return I18N.t(tpl.replace(/\{\}/g, () => a[i++])); };  // fill, then translate the whole line
   function checks() {
     const L = E.tl?.lanes || {}, out = [], s = n => n.toFixed(1);
@@ -282,153 +423,10 @@ window.Editor = (() => {
     for (const sh of L.shots || []) if (sh.t1 - sh.t0 > LONG_SHOT) out.push({ t: sh.t0, t1: sh.t1, kind: 'long', text: tf('Cena {} parada por {} s', sh.id, s(sh.t1 - sh.t0)) });
     return out.sort((a, b) => a.t - b.t);
   }
-  const checkAt = (x, y) => rowAt(y)?.id === 'issues' && checks().find(c => x >= X(c.t) - 5 && x <= Math.max(X(c.t) + 5, X(c.t1)));
-  const stillAt = (x, y) => rowAt(y)?.id === 'shots' && (E.tl.lanes.stills || []).find(s => Math.abs(X(s.t) - x) < 6);
 
-  const short = f => f.split(/[\\/]/).pop().replace(/\.\w+$/, '');  // C:\...\pop_plop.wav -> pop_plop (the tooltip keeps the path)
-  function draw() {
-    if (!E.tl || !W) return;
-    if (lanes() !== H) return layout();  // a waveform arrived: grow the canvas first
-    const g = tlc.getContext('2d'), L = E.tl.lanes, css = getComputedStyle(q('#editor'));
-    const c = n => css.getPropertyValue(n).trim();
-    const BAR = { shots: c('--info'), beats: c('--warn'), words: c('--ok'), sfx: c('--accent'), notes: c('--text-dim'), pace: c('--warn'), ret: c('--info'), issues: c('--danger'),
-      'wave:voice': c('--info'), 'wave:sfx': c('--ok'), 'wave:music': c('--ed-music'), 'wave:mix': c('--ok'), 'wave:video': c('--ok') };
-    g.clearRect(0, 0, W, H);
-    g.textBaseline = 'middle';
-    const box = (t0, t1, r, fill, text, alpha = 1) => {
-      const x0 = Math.max(GUT, X(t0)), x1 = Math.min(W, X(t1));
-      if (x1 <= x0) return;
-      g.globalAlpha = alpha; g.fillStyle = fill; g.beginPath(); g.roundRect(x0, r.y + 3, Math.max(1, x1 - x0 - 1), r.h - 6, 3); g.fill(); g.globalAlpha = 1;
-      if (text && x1 - x0 > 18) { g.save(); g.beginPath(); g.rect(x0, r.y, x1 - x0 - 4, r.h); g.clip(); g.fillStyle = c('--text'); g.fillText(text, x0 + 5, r.y + r.h / 2); g.restore(); }
-    };
-    g.fillStyle = c('--bg'); g.fillRect(GUT, 0, W - GUT, H);
-    for (const r of rows) {
-      if (r.id === 'ruler') { g.fillStyle = c('--surface'); g.fillRect(GUT, r.y, W - GUT, r.h); }
-      else if (rows.indexOf(r) % 2) { g.fillStyle = c('--surface'); g.globalAlpha = 0.45; g.fillRect(GUT, r.y, W - GUT, r.h); g.globalAlpha = 1; }
-      g.font = '600 11.5px "Instrument Sans", sans-serif';
-      if (r.id === 'ruler') {
-        g.font = '10.5px "IBM Plex Mono", monospace';
-        const span = E.view.b - E.view.a, step = [0.1, 0.5, 1, 2, 5, 10, 30].find(s => span / s < (W - GUT) / 70) || 60;
-        for (let t = Math.ceil(E.view.a / step) * step; t <= E.view.b; t += step) {
-          g.fillStyle = c('--border'); g.fillRect(X(t), r.y + 13, 1, 7);
-          g.fillStyle = c('--text-faint'); g.fillText(fmt(t).replace(/^00:/, ''), X(t) + 3, r.y + 8);
-        }
-      }
-      if (r.id === 'shots') {
-        L.shots.forEach((s, i) => box(s.t0, s.t1, r, s.t1 - s.t0 > LONG_SHOT ? c('--danger') : i % 2 ? c('--info') : c('--ed-music'), [s.id, s.set, `${(s.t1 - s.t0).toFixed(1)} s`].filter(Boolean).join(' · '), 0.38));
-        const R = L.stills?.length ? Stills.get(E.ch, E.slug) || {} : {};
-        for (const st of L.stills || []) {  // the engine's stills on their shot, coloured by the user's ✓/✗
-          const x = X(st.t), v = R[st.name]?.r; if (x < GUT || x > W) continue;
-          g.fillStyle = v === 'ok' ? c('--ok') : v === 'bad' ? c('--danger') : c('--text'); g.strokeStyle = c('--bg'); g.lineWidth = 1.5;
-          g.beginPath(); g.roundRect(x - 5, r.y + r.h - 13, 10, 10, 2); g.fill(); g.stroke();
-        }
-      }
-      if (r.id === 'pace') pace().forEach(b => {
-        const col = b.wps > FAST ? c('--danger') : b.wps > 3 ? c('--warn') : c('--ok'), hh = Math.min(1, b.wps / 5) * (r.h - 6);
-        const x0 = Math.max(GUT, X(b.t0)), x1 = Math.min(W, X(b.t1)); if (x1 <= x0) return;
-        g.globalAlpha = 0.5; g.fillStyle = col; g.fillRect(x0, r.y + r.h - 3 - hh, Math.max(1, x1 - x0 - 1), hh); g.globalAlpha = 1;
-        if (x1 - x0 > 50) { g.fillStyle = c('--text-dim'); g.fillText(`${b.wps.toFixed(1)} w/s`, x0 + 4, r.y + r.h / 2); }
-      });
-      if (r.id === 'ret') {  // share of viewers still watching (1 = all of them), over the video's length
-        const top = Math.max(1, ...E.ret.map(p => p[1])), yv = v => r.y + r.h - 3 - v / top * (r.h - 6);
-        g.strokeStyle = c('--text-faint'); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(GUT, yv(1)); g.lineTo(W, yv(1)); g.stroke(); g.setLineDash([]);
-        g.strokeStyle = c('--info'); g.lineWidth = 1.5; g.beginPath();
-        E.ret.forEach(([f, v], i) => { const x = X(f * dur()); i ? g.lineTo(x, yv(v)) : g.moveTo(x, yv(v)); }); g.stroke();
-      }
-      if (r.id === 'issues') {
-        let free = 0;  // a label only where the previous one ended: overlapping checks keep their box, the tooltip has the text
-        for (const k of checks().sort((a, b) => a.t - b.t)) {
-          const lab = X(k.t) >= free ? k.text : '';
-          if (lab) free = X(k.t) + Math.min(g.measureText(lab).width, Math.max(0, X(k.t1) - X(k.t))) + 12;
-          box(k.t, Math.max(k.t1, k.t + (E.view.b - E.view.a) / (W - GUT) * 4), r, k.engine ? c('--warn') : c('--danger'), lab, 0.3);
-          g.fillStyle = k.engine ? c('--warn') : c('--danger'); g.fillRect(Math.max(GUT, X(k.t)) - 0.5, r.y + 3, 2, r.h - 6);
-        }
-        if (E.iss?.lufs != null) {  // on a backing so a check at the very end stays readable
-          const t = `${E.iss.lufs.toFixed(1)} LUFS`, w = g.measureText(t).width;
-          g.fillStyle = c('--bg'); g.fillRect(W - w - 12, r.y + 3, w + 12, r.h - 6); g.fillStyle = c('--text-dim'); g.fillText(t, W - w - 6, r.y + r.h / 2);
-        }
-      }
-      if (r.id === 'beats') L.beats.forEach((b, i) => box(b.t0, b.t1, r, c('--warn'), `${b.n} ${b.text}`, i % 2 ? 0.2 : 0.28));
-      if (r.id === 'words') L.words.forEach(w => box(w.t0, w.t1, r, c('--ok'), w.w, 0.16));
-      g.font = '500 11.5px "Instrument Sans", sans-serif';
-      if (r.id === 'sfx') {
-        const band = (L.beds || []).length ? 16 : 0, top = r.h - band;
-        (L.beds || []).forEach(b => box(b.t0, b.t1, { y: r.y + top - 2, h: band + 2 }, c('--info'), short(b.file), 0.22));
-        const free = [0, 0], labels = [];  // where each label tier is free again; labels go on top of every marker
-        L.sfx.filter(s => s.t != null).map(s => ({ s, n: E.nudges[s.i] })).map(o => ({ ...o, x: X(o.s.t + (o.n?.dt || 0)) }))
-          .sort((a, b) => a.x - b.x).forEach(({ s, n, x }) => {
-            if (x < GUT || x > W) return;
-            if (n?.dt) { g.fillStyle = c('--text-faint'); g.fillRect(X(s.t), r.y + 4, 1, top - 8); }
-            g.fillStyle = n ? c('--warn') : c('--accent');
-            g.beginPath(); g.moveTo(x, r.y + 2); g.lineTo(x + 5, r.y + 9); g.lineTo(x - 5, r.y + 9); g.fill();
-            g.fillRect(x - 0.5, r.y + 9, 1, top - 11);
-            const name = short(s.file), w = g.measureText(name).width, tier = free.findIndex(f => x + 7 >= f);
-            if (tier < 0 || top < 22) return;
-            labels.push([name, x + 7, r.y + 9 + tier * Math.min(14, (top - 9) / 2) + 3, w]);
-            free[tier] = x + 7 + w + 8;
-          });
-        for (const [name, x, y, w] of labels) { g.fillStyle = c('--bg'); g.fillRect(x - 3, y - 7, w + 6, 14); g.fillStyle = c('--text'); g.fillText(name, x, y); }
-      }
-      if (r.id.startsWith('wave:')) {
-        const d = E.peaks[r.id.slice(5)]?.d || [], mid = r.y + r.h / 2, k = (r.h - 6) / 256;
-        g.fillStyle = BAR[r.id] || c('--ok');
-        const per = (E.view.b - E.view.a) * 100 / (W - GUT);
-        for (let x = GUT; x < W; x++) {
-          const i0 = Math.floor((T(x)) * 100), i1 = Math.max(i0 + 1, Math.floor(i0 + per));
-          let mn = 0, mx = 0;
-          for (let i = Math.max(0, i0); i < Math.min(d.length, i1); i++) { if (d[i][0] < mn) mn = d[i][0]; if (d[i][1] > mx) mx = d[i][1]; }
-          if (mx - mn > 0) g.fillRect(x, mid - mx * k, 1, (mx - mn) * k || 1);
-        }
-      }
-      if (r.id === 'notes') {
-        let free = 0;
-        const sorted = E.notes.filter(n => !isStill(n)).map(n => ({ ...n, _t: nt(n) })).sort((a, b) => a._t[0] - b._t[0]);
-        const alphaOf = n => (n.video === E.tl.video.name ? 1 : n.anchor ? 0.6 : 0.35) * (shows(n) ? 1 : 0.25);
-        sorted.forEach(n => {  // marks first, then the labels on top of them
-          const alpha = alphaOf(n), col = n.status === 'resolvida' ? c('--ok') : n.status === 'enviada' ? c('--info') : c('--warn'), [t0, t1] = n._t;
-          if (t1 - t0 > 1e-6) box(t0, t1, r, col, '', alpha * 0.45);
-          g.globalAlpha = alpha; g.fillStyle = col; g.beginPath(); g.arc(X(t0), r.y + r.h / 2, 4.5, 0, 7); g.fill(); g.globalAlpha = 1;
-        });
-        sorted.forEach(n => {
-          const alpha = alphaOf(n), x = Math.max(GUT, X(n._t[0])) + 9, text = n.text.length > 34 ? n.text.slice(0, 33) + '…' : n.text;
-          if (x < free || X(n._t[0]) > W) return;
-          const w = g.measureText(text).width;
-          g.fillStyle = c('--bg'); g.fillRect(x - 3, r.y + r.h / 2 - 8, w + 6, 16);  // later notes' dots stay under the text
-          g.globalAlpha = alpha; g.fillStyle = c('--text'); g.fillText(text, x, r.y + r.h / 2); g.globalAlpha = 1;
-          free = x + w + 10;
-        });
-      }
-    }
-    // the label column: a thin coloured bar per lane, like a mixing desk
-    g.fillStyle = c('--surface'); g.fillRect(0, 0, GUT, H);
-    g.fillStyle = c('--border'); g.fillRect(GUT - 1, 0, 1, H);
-    g.font = '500 12px "Instrument Sans", sans-serif';
-    for (const r of rows) {
-      if (r.id === 'ruler') continue;
-      g.fillStyle = c('--border'); g.fillRect(0, r.y, W, 1);
-      g.fillStyle = BAR[r.id] || c('--text-dim'); g.beginPath(); g.roundRect(8, r.y + 6, 3, r.h - 12, 1.5); g.fill();
-      g.fillStyle = c('--text-dim'); g.fillText(I18N.t(r.id.startsWith('wave:') ? STEM[r.id.slice(5)] || 'Áudio' : LABEL[r.id]), 18, r.y + r.h / 2);
-    }
-    g.font = '600 11px "IBM Plex Mono", monospace';
-    if (E.inT != null || E.outT != null) {
-      const a = Math.min(E.inT ?? E.outT, E.outT ?? E.inT), b = Math.max(E.inT ?? E.outT, E.outT ?? E.inT), xa = Math.max(GUT, X(a));
-      g.fillStyle = c('--warn'); g.globalAlpha = 0.12; g.fillRect(xa, 0, Math.max(2, Math.min(W, X(b)) - xa), H); g.globalAlpha = 1;
-      for (const [t, l] of [[E.inT, 'I'], [E.outT, 'O']]) {
-        if (t == null || X(t) < GUT || X(t) > W) continue;
-        const x = X(t), fx = l === 'I' ? x : x - 14;
-        g.fillStyle = c('--warn'); g.fillRect(x - 0.5, 0, 1.5, H); g.beginPath(); g.roundRect(fx, 1, 14, 15, 2); g.fill();
-        g.fillStyle = c('--accent-text'); g.fillText(l, fx + 4, 9);
-      }
-    }
-    const io = q('#ed-io'); io.hidden = E.inT == null && E.outT == null;
-    if (!io.hidden) q('#ed-io-t').textContent = [E.inT != null && `I ${fmt(E.inT)}`, E.outT != null && `O ${fmt(E.outT)}`,
-      range() && `${(range()[1] - range()[0]).toFixed(2)} s`].filter(Boolean).join(' · ');
-    q('#ed-zoom').setAttribute('aria-pressed', String(E.view.a > 0 || E.view.b < dur()));
-    const px = X(now());
-    if (px >= GUT && px <= W) {  // the playhead, with a handle on the ruler
-      g.fillStyle = c('--accent'); g.fillRect(px - 0.75, 0, 1.5, H);
-      g.beginPath(); g.moveTo(px - 6, 1); g.lineTo(px + 6, 1); g.lineTo(px + 6, 10); g.lineTo(px, 16); g.lineTo(px - 6, 10); g.closePath(); g.fill();
-    }
+  function draw() {  // the playhead, the clock, the compared video and the note's frame follow the video
+    if (!E.tl) return;
+    tl?.time(now());
     q('#ed-time').textContent = `${fmt(now())} · f ${frameAt(now())}`;
     if (cmp.tl) sync();
     if (E.editing && E.editing.at !== frameAt(now())) { E.editing.at = frameAt(now()); strokes(); strip(); }  // each frame shows its own drawing
@@ -517,20 +515,7 @@ window.Editor = (() => {
     if (d && make && !d[f]) d[f] = [];
     return d?.[f] || [];
   };
-  function strokes(g = drawC.getContext('2d'), w = drawC._w, h = drawC._h, lw = 4, list = [...cs(), ...(cur ? [cur] : [])]) {
-    g.clearRect(0, 0, w, h);
-    g.strokeStyle = g.fillStyle = '#ff3b30'; g.lineWidth = lw; g.lineCap = g.lineJoin = 'round';
-    for (const s of list) {
-      const p = s.pts.map(([x, y]) => [x * w, y * h]);
-      if (p.length < 2) continue;
-      g.beginPath(); g.moveTo(...p[0]); p.slice(1).forEach(q => g.lineTo(...q)); g.stroke();
-      if (s.kind === 'arrow') {
-        const [x0, y0] = p[0], [x1, y1] = p[p.length - 1], a = Math.atan2(y1 - y0, x1 - x0), L = lw * 4;
-        g.beginPath(); g.moveTo(x1, y1);
-        g.lineTo(x1 - L * Math.cos(a - 0.5), y1 - L * Math.sin(a - 0.5)); g.lineTo(x1 - L * Math.cos(a + 0.5), y1 - L * Math.sin(a + 0.5)); g.fill();
-      }
-    }
-  }
+  function strokes() { Sketch.paint(drawC.getContext('2d'), drawC._w, drawC._h, 4, [...cs(), ...(cur ? [cur] : [])]); }
   const rel = e => { const b = drawC.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
   drawC.addEventListener('pointerdown', e => {
     if (!E.editing) return;
@@ -558,10 +543,8 @@ window.Editor = (() => {
   const unstroke = () => { if (cs().pop()) { E.editing.dirty.add(frameAt(now())); strokes(); strip(); } };
   q('#ed-undo').onclick = unstroke;
   function drawingURL(list) {
-    const c = document.createElement('canvas'), im = q('#ed-img');
-    c.width = (E.still ? im.naturalWidth : E.tl.video.w) || 1080; c.height = (E.still ? im.naturalHeight : E.tl.video.h) || 1920;
-    strokes(c.getContext('2d'), c.width, c.height, Math.max(4, c.width / 160), list);
-    return c.toDataURL('image/png');
+    const im = q('#ed-img');
+    return Sketch.url((E.still ? im.naturalWidth : E.tl.video.w) || 1080, (E.still ? im.naturalHeight : E.tl.video.h) || 1920, list);
   }
 
   // ---------- frame strip: the user picks which frames go with the note ----------
@@ -698,7 +681,7 @@ window.Editor = (() => {
   filt.onclick = e => {
     const b = e.target.closest('[data-filter]'); if (!b) return;
     E.filter = b.dataset.filter; try { localStorage.setItem('ss.ed.filter', E.filter); } catch {}
-    renderNotes(); draw();
+    renderNotes(); paint();
   };
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   function renderNotes(fade = true) {
@@ -761,6 +744,7 @@ window.Editor = (() => {
       if (!del.dataset.armed) { del.dataset.armed = 1; del.textContent = 'Confirmar'; setTimeout(() => { delete del.dataset.armed; del.textContent = 'Apagar'; }, 3000); return; }
       const r = await post('/api/note_delete', { ch: E.ch, slug: E.slug, id: n.id });
       for (const [i, id] of Object.entries(E.nudgeNote)) if (id === n.id) { delete E.nudgeNote[i]; delete E.nudges[i]; relive(); }  // its effect goes back
+      for (const [k, a] of Object.entries(E.adds)) if (a.note === n.id) { delete E.adds[k]; relive(); }
       msg(r.ok ? 'Nota apagada.' : 'Não consegui apagar a nota.'); loadNotes(); return;
     }
     const fix = e.target.closest('[data-fix]');
@@ -803,6 +787,7 @@ window.Editor = (() => {
   function nudgeText(s, n) {
     const a = s.anchor || {};
     const where = a.word != null ? `beat ${a.beat} '${a.word}'${a.nth ? ` nth ${a.nth}` : ''}` : JSON.stringify(a);
+    if (n.rm) return `Tirar o efeito ${s.file} em ${where}`;
     const parts = [];
     const off = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2), o = a.offset || 0;
     if (Math.abs(n.dt || 0) >= 0.5 / fps()) parts.push(`offset ${off(o)} → ${off(o + n.dt)} s`);
@@ -820,49 +805,26 @@ window.Editor = (() => {
     const r = await post('/api/note', { ch: E.ch, slug: E.slug, note: id ? { id, text } : { video: E.tl.video.name, t0: s.t, t1: s.t, frame: frameAt(s.t), text } });
     if (r.ok) { E.nudgeNote[s.i] = (await r.json()).id; loadNotes(); msg(live.on ? 'Você ouve o ajuste agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Ajuste de efeito virou uma nota para o Claude.'); }
   }
-  const rowAt = y => rows.find(r => y >= r.y && y < r.y + r.h);
-  const sfxAt = (x, y) => rowAt(y)?.id === 'sfx' && (E.tl.lanes.sfx || []).find(s => s.t != null && Math.abs(X(s.t + (E.nudges[s.i]?.dt || 0)) - x) < 6);
-
-  // ---------- timeline mouse ----------
-  let drag = null;
-  tlc.addEventListener('pointerdown', e => {
-    if (!E.tl) return;
-    const x = e.offsetX, y = e.offsetY, s = sfxAt(x, y);
-    tlc.setPointerCapture(e.pointerId);
-    clearTimeout(audition.t);
-    if (s) { drag = { s, x0: x, dt0: E.nudges[s.i]?.dt || 0 }; return; }
-    const st = stillAt(x, y);
-    if (st) { if (!E.editing) showStill(E.ch, E.slug, st.path); return; }
-    const k = checkAt(x, y);
-    if (k) { checkNote(k); return; }
-    if (rowAt(y)?.id === 'notes') {
-      const n = noteAt(x);
-      if (n) { video.currentTime = nt(n)[0]; draw(); return; }
-    }
-    drag = { scrub: true, x0: x }; video.currentTime = Math.max(0, Math.min(dur(), T(x))); draw();
-  });
-  const noteAt = x => E.notes.filter(n => !isStill(n)).find(n => { const [a, b] = nt(n); return Math.abs(X(a) - x) < 7 || (x >= X(a) && x <= X(b)); });
+  function saveAdd(k) {  // one open note per added effect, rewritten when it moves or changes volume; saves queue so two never both create
+    const a = E.adds[k]; if (!a) return;
+    relive();
+    a.saving = (a.saving || Promise.resolve()).then(() => writeAdd(a));
+  }
+  async function writeAdd(a) {
+    const an = anchorOf(E.tl.lanes, a.t), off = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+    const where = an?.w != null ? `beat ${an.b} '${an.w}'${an.k ? ` nth ${an.k}` : ''} ${off(an.off)} s` : fmt(a.t);
+    const text = `Adicionar o efeito ${a.file} em ${where} (${fmt(a.t)}), gain ${db(a.gain_db)} dB`;
+    const id = a.note;
+    const r = await post('/api/note', { ch: E.ch, slug: E.slug, note: id ? { id, text, t0: a.t, t1: a.t } : { video: E.tl.video.name, t0: a.t, t1: a.t, frame: frameAt(a.t), text, anchor: anchorSpan(a.t, a.t) } });
+    if (!r.ok) return;
+    a.note = (await r.json()).id; loadNotes();
+    if (Object.values(E.adds).includes(a)) { msg(live.on ? 'Você ouve o efeito novo agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Efeito novo virou uma nota para o Claude.'); }
+  }
   function checkNote(k) {  // a clicked check becomes a note on its span, text filled in
     if (E.editing) return msg('Salve ou cancele a nota antes.');
     video.pause(); video.currentTime = k.t;
     if (k.t1 - k.t > 1e-3) markIO(k.t, k.t1);
     openForm(); q('#ed-text').value = k.text;
-  }
-  // ---------- right-click on any lane: a note on what sits there (the scene, beat, word, effect...) or on that instant ----------
-  function ctxAt(x, y) {
-    const r = rowAt(y)?.id, t = Math.max(0, Math.min(dur(), T(x))), L = E.tl.lanes, inn = a => t >= a.t0 && t <= a.t1;
-    const name = I18N.t(r?.startsWith('wave:') ? STEM[r.slice(5)] || r.slice(5) : LABEL[r] || '');
-    const one = (span, text, what) => ({ t, span, text, what, name });
-    if (r === 'shots') { const s = (L.shots || []).find(inn); if (s) return one([s.t0, s.t1], `Cena ${s.id}: `, tf('Nota na cena {}', s.id)); }
-    if (r === 'beats' || r === 'pace') { const b = (L.beats || []).find(inn); if (b) return one([b.t0, b.t1], `Beat ${b.n}: `, tf('Nota no beat {}', b.n)); }
-    if (r === 'words') { const w = (L.words || []).find(inn); if (w) return one([w.t0, w.t1], `Fala "${w.w}": `, tf('Nota na palavra "{}"', w.w)); }
-    if (r === 'sfx') {
-      const s = sfxAt(x, y); if (s) return { ...one(null, `Efeito ${short(s.file)}: `, tf('Nota no efeito {}', short(s.file))), t: s.t + (E.nudges[s.i]?.dt || 0) };
-      const b = (L.beds || []).find(inn); if (b) return one([b.t0, b.t1], `${short(b.file)}: `, tf('Nota em {}', short(b.file)));
-    }
-    if (r === 'issues') { const k = checkAt(x, y); if (k) return { ...one(k.t1 - k.t > 1e-3 ? [k.t, k.t1] : null, k.text, I18N.t('Virar nota')), t: k.t }; }
-    if (r === 'notes') { const n = noteAt(x); if (n) return { t, note: n, what: I18N.t('Abrir esta nota'), name }; }
-    return one(null, name && r !== 'ruler' && r !== 'notes' ? `${name}: ` : '', null);
   }
   function noteFrom(c, whole) {
     if (E.editing) return msg('Salve ou cancele a nota antes.');
@@ -873,67 +835,6 @@ window.Editor = (() => {
     openForm();
     const ta = q('#ed-text'); ta.value = c.text; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   }
-  const ctxM = document.createElement('div');
-  ctxM.className = 'pop menu ed-rmenu'; ctxM.popover = 'auto'; document.body.append(ctxM);
-  tlc.addEventListener('contextmenu', e => {
-    if (!E.tl) return;
-    e.preventDefault();
-    const c = ctxAt(e.offsetX, e.offsetY);
-    ctxM.innerHTML = `<p class="pop-title">${esc(c.name || I18N.t('Linha do tempo'))} · ${fmt(c.t)}</p>`
-      + (c.what ? `<button class="menu-item" data-ctx="whole">${esc(c.what)}</button>` : '')
-      + (c.note ? '' : `<button class="menu-item" data-ctx="here">${esc(tf('Nota neste ponto ({})', fmt(c.t)))}</button>`);
-    ctxM._c = c;
-    ctxM.style.left = Math.min(e.clientX, innerWidth - 260) + 'px'; ctxM.style.top = Math.min(e.clientY, innerHeight - 140) + 'px';
-    ctxM.style.right = ctxM.style.bottom = 'auto';
-    ctxM.showPopover();
-  });
-  ctxM.addEventListener('click', e => {
-    const b = e.target.closest('[data-ctx]'); if (!b) return;
-    ctxM.hidePopover(); noteFrom(ctxM._c, b.dataset.ctx === 'whole');
-  });
-  function tip(x, y) {
-    const s = sfxAt(x, y), row = rowAt(y)?.id;
-    if (s) { const n = E.nudges[s.i] || {}; return `${s.file} · ${fmt(s.t + (n.dt || 0))} · ${db(s.gain_db + (n.dg || 0))} dB${n.dt || n.dg ? ' (ajustado)' : ''}\nArraste: muda a hora · Alt+roda: volume · duplo clique: desfaz`; }
-    const st = stillAt(x, y); if (st) return `${st.name} · ${fmt(st.t)}\n${I18N.t('Clique para abrir o quadro solto')}`;
-    const k = checkAt(x, y); if (k) return `${k.text}\n${I18N.t('Clique para virar nota')}`;
-    if (row === 'pace') { const b = pace().find(b => T(x) >= b.t0 && T(x) <= b.t1); return b ? tf('Beat {}: {} palavras por segundo', b.n, b.wps.toFixed(1)) : ''; }
-    if (row === 'ret' && E.ret) { const f = T(x) / dur(), p = E.ret.reduce((m, p) => Math.abs(p[0] - f) < Math.abs(m[0] - f) ? p : m); return tf('{}% ainda assistindo aqui', Math.round(p[1] * 100)); }
-    if (row === 'notes') return noteAt(x)?.text || '';
-    if (row === 'wave:music') return I18N.t('Clique: nota ou volume da música');
-    if (row === 'sfx') return (E.tl.lanes.beds || []).find(b => T(x) >= b.t0 && T(x) <= b.t1)?.file || '';
-    return '';
-  }
-  tlc.addEventListener('pointermove', e => {
-    tlc.style.cursor = sfxAt(e.offsetX, e.offsetY) ? 'ew-resize' : stillAt(e.offsetX, e.offsetY) || checkAt(e.offsetX, e.offsetY) || rowAt(e.offsetY)?.id === 'wave:music' ? 'pointer' : '';
-    const t = tip(e.offsetX, e.offsetY); if (tlc.title !== t) tlc.title = t;
-    if (!drag) return;
-    if (drag.scrub) { drag.moved ||= Math.abs(e.offsetX - drag.x0) > 3; video.currentTime = Math.max(0, Math.min(dur(), T(e.offsetX))); draw(); return; }
-    const n = E.nudges[drag.s.i] ||= { dt: 0, dg: 0 };
-    const dt = Math.round((drag.dt0 + T(e.offsetX) - T(drag.x0)) * fps()) / fps();
-    if (dt !== n.dt) { n.dt = dt; drag.moved = true; draw(); }
-  });
-  let lastDrag = null;
-  tlc.addEventListener('pointerup', () => {
-    const d = lastDrag = drag; drag = null;
-    if (d?.s && d.moved) { saveNudge(d.s); audition(d.s.t + E.nudges[d.s.i].dt); }
-  });
-  tlc.addEventListener('dblclick', async e => {
-    const s = sfxAt(e.offsetX, e.offsetY);
-    if (s && E.nudges[s.i]) { delete E.nudges[s.i]; saveNudge(s); draw(); return; }
-    if (rowAt(e.offsetY)?.id !== 'words') return;
-    const t = T(e.offsetX), w = (E.tl.lanes.words || []).find(w => t >= w.t0 && t <= w.t1);  // a caption fix: double-click the word
-    if (!w) return;
-    const nw = prompt(I18N.t('Corrigir a palavra da legenda:'), w.w)?.trim();
-    if (!nw || nw === w.w) return;
-    const r = await post('/api/word', { ch: E.ch, slug: E.slug, video: E.tl.video.name, path: E.tl.video.path, t0: w.t0, frame: frameAt(w.t0), old: w.w, w: nw });
-    if (!r.ok) return msg('A correção não salvou.');
-    const j = await r.json();
-    if (j.fixed) w.w = nw;
-    draw(); loadNotes();
-    msg(j.fixed ? 'Legenda corrigida no timeline. Uma nota pede ao Claude para refazer o vídeo.' : 'A correção virou uma nota para o Claude.');
-    if (j.fixed && E.tl.commands?.includes('test')) offerRun('test', 'O engine pode refazer o teste com a legenda nova, sem o Claude.');
-  });
-
   // ---------- engine commands (engine.json "commands"): the app runs them itself, no Claude needed ----------
   function offerRun(cmd, text) {
     const p = q('#ed-run'); p.hidden = false; p.querySelector('span').textContent = I18N.t(text); p.querySelector('button').dataset.run = cmd;
@@ -957,21 +858,6 @@ window.Editor = (() => {
     const b = q('#ed-fq'), t = now(), ch = E.ch, slug = E.slug; b.disabled = true; video.pause();
     try { const j = await runCmd('frame', t); if (j?.png && E.ch === ch && E.slug === slug) { msg(''); await showStill(ch, slug, j.png.split(/[\\/]/).pop()); } } finally { b.disabled = false; }
   };
-  let gainT = null;
-  tlc.addEventListener('wheel', e => {
-    if (!E.tl) return;
-    e.preventDefault();
-    const s = e.altKey && sfxAt(e.offsetX, e.offsetY);
-    if (s) {
-      const n = E.nudges[s.i] ||= { dt: 0, dg: 0 }; n.dg += e.deltaY < 0 ? 1 : -1; draw();
-      msg(`${s.file}: ${db(s.gain_db)} → ${db(s.gain_db + n.dg)} dB`);
-      relive(); clearTimeout(gainT); gainT = setTimeout(() => saveNudge(s), 700); return;
-    }
-    const t = T(e.offsetX), k = e.deltaY > 0 ? 1.25 : 0.8, span = Math.min(dur(), Math.max(0.5, (E.view.b - E.view.a) * k));
-    let a = t - (t - E.view.a) * span / (E.view.b - E.view.a); a = Math.max(0, Math.min(dur() - span, a));
-    E.view = { a, b: a + span }; draw();
-  }, { passive: false });
-
   // ---------- stems: mute / solo / volume, played with the video (preview only) ----------
   const AC = window.AudioContext && new AudioContext();
   const mix = { bufs: {}, gain: {}, db: {}, mute: {}, solo: {}, src: [] };
@@ -987,7 +873,7 @@ window.Editor = (() => {
         <button type="button" class="ghost small" data-live aria-pressed="${live.on}" title="Ao vivo: os efeitos montados aqui com seus ajustes (aproximado: sem pan e sem ducking). Desligado: o arquivo do vídeo.">Ao vivo</button>` : ''}</div>`).join('') + `
       <button type="button" class="ghost small" id="ed-mix-send">Mandar ajuste ao Claude</button>`
       : '<p class="none">Este corte não tem faixas separadas (voz, efeitos, música) para mixar.</p>';
-    video.muted = false;
+    video.muted = !!E.vmute;
     if (!AC || !keys.length || !E.tl.play_stems) return;
     keys.forEach(async k => {
       const url = stems[k];
@@ -1004,7 +890,7 @@ window.Editor = (() => {
   function stop() { mix.src.forEach(s => { try { s.stop(); } catch {} }); mix.src = []; }
   function restart() {
     stop();
-    if (!ready()) { video.muted = false; return; }
+    if (!ready()) { video.muted = !!E.vmute; return; }
     video.muted = true;
     if (video.paused) return;
     AC.resume();
@@ -1034,36 +920,18 @@ window.Editor = (() => {
     else return;
     row.querySelector('[data-m]').setAttribute('aria-pressed', String(!!mix.mute[k]));
     row.querySelector('[data-s]').setAttribute('aria-pressed', String(!!mix.solo[k]));
-    levels();
+    levels(); paint();
   });
   q('#ed-mixer').addEventListener('input', e => {
     const row = e.target.closest('.ed-stem'); if (!row) return;
     mix.db[row.dataset.k] = +e.target.value; row.querySelector('output').textContent = db(+e.target.value) + ' dB'; levels();
   });
-  // ---------- music lane: a click opens volume (heard at once through the mixer) and a note at that instant ----------
-  const mus = q('#ed-mus'), musOut = () => { mus.querySelector('output').textContent = db(mix.db.music || 0) + ' dB'; };
-  let musT = null;
-  tlc.addEventListener('click', e => {
-    if (!E.tl || E.still || rowAt(e.offsetY)?.id !== 'wave:music' || lastDrag?.moved) return;
-    mus.dataset.t = T(e.offsetX); mus.querySelector('span').textContent = fmt(+mus.dataset.t); musOut();
-    mus.showPopover();
-    const b = mus.getBoundingClientRect();
-    mus.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, e.clientX + 8)) + 'px';
-    mus.style.top = Math.max(8, e.clientY - b.height - 8) + 'px';
-  });
-  mus.addEventListener('click', e => {
-    const v = e.target.closest('[data-mv]')?.dataset.mv;
-    if (v) {
-      mix.db.music = Math.max(-24, Math.min(12, (mix.db.music || 0) + +v)); musOut(); levels();
-      const row = q('#ed-mixer .ed-stem[data-k="music"]');  // the Mixer slider says the same
-      if (row) { row.querySelector('input').value = mix.db.music; row.querySelector('output').textContent = db(mix.db.music) + ' dB'; }
-      clearTimeout(musT); musT = setTimeout(musicNote, 700); return;
-    }
-    if (!e.target.closest('[data-mnote]')) return;
-    mus.hidePopover();
-    if (E.editing) return msg('Salve ou cancele a nota antes.');
-    video.currentTime = +mus.dataset.t; openForm(); q('#ed-text').value = I18N.t('Música: '); q('#ed-text').focus();
-  });
+  function musicVol(d) {  // from the menu on the music track: heard at once through the mixer, then one note follows it
+    mix.db.music = Math.max(-24, Math.min(12, (mix.db.music || 0) + d)); levels();
+    const row = q('#ed-mixer .ed-stem[data-k="music"]');  // the Mixer slider says the same
+    if (row) { row.querySelector('input').value = mix.db.music; row.querySelector('output').textContent = db(mix.db.music) + ' dB'; }
+    musicNote();
+  }
   async function musicNote() {  // one open note follows the music volume; back to 0 dB removes it
     const v = mix.db.music || 0, rg = range(), id = E.notes.find(n => n.id === E.musicNote && n.status === 'aberta')?.id;
     if (!v) { if (id) { await post('/api/note_delete', { ch: E.ch, slug: E.slug, id }); E.musicNote = null; loadNotes(); msg('Música de volta ao volume original. A nota dela saiu.'); } return; }
@@ -1112,8 +980,9 @@ window.Editor = (() => {
   }
   async function render(nudged) {
     const L = E.tl.lanes, sr = AC.sampleRate, ctx = new OfflineAudioContext(2, Math.ceil(dur() * sr), sr), plays = {};
-    for (const s of L.sfx.filter(s => s.t != null).sort((a, b) => a.t - b.t)) {
-      const c = await clip(s.url, { cut: !s.whoosh }), k = plays[s.file] = (plays[s.file] ?? -1) + 1, n = nudged && E.nudges[s.i] || {};
+    const cues = [...L.sfx.filter(s => s.t != null && !(nudged && E.nudges[s.i]?.rm)), ...(nudged ? Object.values(E.adds).map(a => ({ ...a, whoosh: /oosh/.test(a.file) })) : [])];
+    for (const s of cues.sort((a, b) => a.t - b.t)) {
+      const c = await clip(s.url, { cut: !s.whoosh }), k = plays[s.file] = (plays[s.file] ?? -1) + 1, n = nudged && s.i != null && E.nudges[s.i] || {};
       const rate = 2 ** ((REPEAT_SEMI[k % REPEAT_SEMI.length] + (s.semi || 0)) / 12), at = s.t + (n.dt || 0) - c.lead / rate;
       const src = ctx.createBufferSource(), g = ctx.createGain();
       src.buffer = c.buf; src.playbackRate.value = rate; g.gain.value = 10 ** ((s.gain_db + (n.dg || 0)) / 20) / c.loud;
@@ -1223,10 +1092,11 @@ window.Editor = (() => {
     else if (k === 'o') markIO(E.inT, now());
     else if (k === 'x') markIO(null, null);
     else if (k === 'n') { if (!E.editing) openForm(); }
-    else if (k === 'z') {
-      const a = E.inT ?? 0, b = E.outT ?? dur();
-      E.view = E.view.a === 0 && E.view.b === dur() && b > a ? { a, b } : { a: 0, b: dur() };
-    }
+    else if (k === 'z') { if (E.zoomed || !range()) TL().fit(); else TL().view(...range()); E.zoomed = !E.zoomed && !!range(); }
+    else if (k === '+' || k === '=') TL().zoom(1.25);
+    else if (k === '-') TL().zoom(0.8);
+    else if (k === '0') { TL().fit(); E.zoomed = false; }
+    else if (k === 'Delete' || k === 'Backspace') { if (!TL().del()) msg('Selecione um efeito para tirar.'); }
     else if (k === '?') q('#ed-keys').togglePopover();
     else if (k === 'Escape' && q('#ed-keys').matches(':popover-open')) return false;
     else if (k === 'Escape') { if (E.editing) closeForm(); else markIO(null, null); }
@@ -1236,13 +1106,13 @@ window.Editor = (() => {
   function markIO(a, b) {  // every change to the range can be undone with Ctrl+Z
     if (a === E.inT && b === E.outT) return;
     E.ioHist.push([E.inT, E.outT]); if (E.ioHist.length > 50) E.ioHist.shift();
-    E.inT = a; E.outT = b;
+    E.inT = a; E.outT = b; tl?.io(a, b);
   }
   addEventListener('keydown', e => {
     if (!visible() || !(E.tl || E.still)) return;
     clearTimeout(audition.t);
     if (e.ctrlKey && e.key.toLowerCase() === 'z' && E.editing && !e.target.closest?.('input, textarea')) { e.preventDefault(); unstroke(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'z' && E.ioHist.length && !e.target.closest?.('input, textarea')) { e.preventDefault(); [E.inT, E.outT] = E.ioHist.pop(); draw(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'z' && E.ioHist.length && !e.target.closest?.('input, textarea')) { e.preventDefault(); [E.inT, E.outT] = E.ioHist.pop(); tl?.io(E.inT, E.outT); return; }
     if (e.altKey && e.key.toLowerCase() === 'x') { e.preventDefault(); markIO(null, null); draw(); return; }
     if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1297,7 +1167,7 @@ window.Editor = (() => {
   function tab(id) {
     document.querySelectorAll('.ed-tab').forEach(t => { const on = t.dataset.pane === id; t.setAttribute('aria-selected', String(on)); q('#' + t.dataset.pane).hidden = !on; });
   }
-  document.querySelectorAll('.ed-tab').forEach(t => t.onclick = () => tab(t.dataset.pane));
+  document.querySelectorAll('.ed-tab').forEach(t => t.onclick = () => { tab(t.dataset.pane); if (t.dataset.pane === 'ed-pane-fx' && !fxItems.length) fxList(q('#ed-fx-q').value); });
   function tipOff() { try { return localStorage.getItem('ss.ed.tip') === 'off'; } catch { return false; } }
   q('#ed-keys-btn').onclick = () => q('#ed-keys').togglePopover();  // no popovertarget: app.js anchors those under their button
   q('#ed-keys-x').onclick = () => q('#ed-keys').hidePopover();

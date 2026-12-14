@@ -1,0 +1,104 @@
+[
+ {
+  "id": "promo-video",
+  "name": "Promo Video",
+  "repo": "iart-ai/ecommerce-video-skills",
+  "commit": "18bdc66e5bceb440dfeb48a933de5bce1bb33312",
+  "path": "skills/promo-video",
+  "license": "MIT",
+  "needs": [
+   "node"
+  ],
+  "tier": "recommended",
+  "why": "Anuncia uma oferta em 6 a 15 s: desconto, preço de/por riscado, cupom, prazo e chamada para comprar.",
+  "notes": "MIT, iart-ai. Usa Remotion pelo npx (Node). Os scripts de apoio do repositório não vêm junto; a skill funciona sem eles."
+ },
+ {
+  "id": "photo-slideshow",
+  "name": "Photo Slideshow",
+  "repo": "iart-ai/ecommerce-video-skills",
+  "commit": "18bdc66e5bceb440dfeb48a933de5bce1bb33312",
+  "path": "skills/photo-slideshow",
+  "license": "MIT",
+  "needs": [
+   "node"
+  ],
+  "tier": "recommended",
+  "why": "Transforma as fotos dos seus produtos num vídeo com movimento suave, transições e ritmo.",
+  "notes": "MIT, iart-ai. Usa Remotion pelo npx (Node)."
+ },
+ {
+  "id": "subtle",
+  "name": "Subtle Captions",
+  "repo": "0xpratzyy/subtle",
+  "commit": "f7cdcf9a5c695c22b90b74013b8cdfef20f2e51c",
+  "path": "",
+  "license": "MIT",
+  "needs": [
+   "python",
+   "ffmpeg",
+   "node"
+  ],
+  "tier": "recommended",
+  "why": "Põe legendas animadas palavra por palavra no seu vídeo, com 39 estilos e destaque em preços e números.",
+  "notes": "Código MIT (Refs); as fontes da pasta fonts/ são SIL OFL. Transcreve no seu PC com faster-whisper (baixa o modelo no primeiro uso); nada é enviado."
+ },
+ {
+  "id": "video-use",
+  "name": "Video Use",
+  "repo": "browser-use/video-use",
+  "commit": "43cfc566833548093455c9d4a46bd69913b7e552",
+  "path": "",
+  "license": "MIT",
+  "needs": [
+   "python",
+   "ffmpeg",
+   "ELEVENLABS_API_KEY"
+  ],
+  "tier": "optional",
+  "why": "Corta, ajusta cor e legenda gravações brutas (falas, tutoriais, viagens) a partir de uma conversa.",
+  "notes": "MIT, Browser Use. Envia o áudio para a ElevenLabs para transcrever (precisa da chave e gasta créditos). Instala dependências Python no primeiro uso."
+ },
+ {
+  "id": "ffmpeg",
+  "name": "FFmpeg",
+  "repo": "n0an/ffmpeg-skill",
+  "commit": "452914a187c31964b42130ce4a0ba409ef64bd45",
+  "path": "ffmpeg",
+  "license": "MIT",
+  "needs": [
+   "ffmpeg"
+  ],
+  "tier": "optional",
+  "why": "Comandos prontos para converter, cortar, redimensionar, comprimir e juntar vídeos e áudios.",
+  "notes": "MIT, Anton Novoselov. Só texto e referências, sem programas."
+ },
+ {
+  "id": "machine",
+  "name": "Machine 3D",
+  "repo": "AirsupHQ/machine-skill",
+  "commit": "e0bd066ac5beaf48512935de2fc0f0e55636853a",
+  "path": "",
+  "license": "MIT",
+  "needs": [
+   "node"
+  ],
+  "tier": "optional",
+  "why": "Mostra uma máquina ou produto em 3D realista: girando, aberto em corte, explodido em peças, com números de verdade. Bom para indústria, oficina, equipamentos e tecnologia.",
+  "notes": "MIT, Air Supply Technologies. Gera uma página three.js (baixa o three.js do jsDelivr, precisa de internet) e grava o filme com Node."
+ },
+ {
+  "id": "factory",
+  "name": "Factory 3D",
+  "repo": "AirsupHQ/factory-skill",
+  "commit": "9fde7554e6a30e77ea1008dec08f2ba8d8d37f27",
+  "path": "",
+  "license": "MIT",
+  "needs": [
+   "node"
+  ],
+  "tier": "optional",
+  "why": "Mostra a sua produção em 3D, como uma maquete viva: a linha da fábrica, a cozinha da padaria, a cervejaria, com tudo andando.",
+  "notes": "MIT, Air Supply Technologies. Uma página three.js com a simulação; só precisa de Node."
+ }
+]

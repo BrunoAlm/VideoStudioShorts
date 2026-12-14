@@ -15,14 +15,14 @@ One channel per series, one conversation per episode, and you approve every step
 
 ---
 
-Video Studio is a small Windows app that sits on top of [Claude Code](https://claude.com/claude-code).
+Video Studio is a small desktop app for **Windows, macOS and Linux** that sits on top of [Claude Code](https://claude.com/claude-code).
 You talk to Claude in a chat panel. Claude writes the script, makes the voice, and renders the test and the final video with your own pipeline.
 The app shows where each episode is, puts every file on screen, and stops at the points where your OK is needed.
 
 It is the **skeleton**: the app, its UI and the flow that turns references into a new channel.
 It ships with **one small example engine** and no others. Your channels bring their own (Blender, Remotion, ffmpeg, anything Claude Code can run), described in a Claude Code skill.
 
-> The interface speaks **English, Português and Español**. It starts in the language of your Windows; change it at the bottom of the sidebar, and Claude answers in it too.
+> The interface speaks **English, Português and Español**. It starts in the language of your system; change it at the bottom of the sidebar, and Claude answers in it too.
 
 ## What it makes
 
@@ -33,7 +33,7 @@ The screenshots show **How It's Built**, a channel of 3D cutaway Shorts ("How a 
 To be clear about what you get:
 
 - **How It's Built runs on the author's own Blender engine, which is not in this repo.** Video Studio drove it: chat, approvals, review notes, delivery. The 3D comes from the engine.
-- **The example channel (*Starter*) is what works out of the box.** It makes narrated explainer Shorts with real-time 3D scenes ([three.js](https://threejs.org), drawn in Microsoft Edge), big captions, the free Windows voice and ffmpeg. It needs no API key, no Blender and no strong GPU: a 10 s video renders in about half a minute. Its files are in [`examples/starter/`](examples/starter/), a model for your own engines.
+- **The example channel (*Starter*) is what works out of the box.** It makes narrated explainer Shorts with real-time 3D scenes ([three.js](https://threejs.org), drawn in a headless browser), big captions, a free offline voice (Windows speech, or [Piper](https://github.com/rhasspy/piper) on macOS and Linux) and ffmpeg. It needs no API key, no Blender and no strong GPU: a 10 s video renders in about half a minute. Its files are in [`examples/starter/`](examples/starter/), a model for your own engines.
 - **A new channel gets a new engine written by Claude** from your references. How good it is depends on the style, the tools on your PC, and the rounds of notes you give it.
 
 ## Highlights
@@ -51,6 +51,7 @@ To be clear about what you get:
 - **Setup that fixes itself.** The **Setup** page checks the programs, the Claude login and each channel's keys, with a button for each missing piece.
 - **Plan usage at a glance.** The 5-hour and weekly Claude limits are one click away in the sidebar.
 - **Permission requests in the app.** When Claude needs to run something outside its allow list, the request shows in the chat for you to accept or deny.
+- **Simple mode for brands.** For a business owner instead of a YouTube channel: **New brand** reads the brand's site and social links for its colors, font and logo; each video starts from a one-line brief and the owner's photos. Claude writes a layered project that the app plays live, the owner tweaks it by hand (text, photos, music, voice), and **Export** renders the mp4 for Reels, Stories, feed or YouTube. A free music pack, the brand's own ElevenLabs voice and phone sharing by QR code are built in.
 - **Share a channel.** **Export channel** packs a channel's skill and engine (no episodes) into a zip anyone can import.
 
 ## A tour
@@ -131,7 +132,9 @@ After that it writes the channel's skill in `~/.claude/skills/<channel>-video/`,
 
 ## Install
 
-Windows 10 or 11, 64-bit, with [winget](https://learn.microsoft.com/windows/package-manager/winget/) (it comes with Windows 11 and recent Windows 10).
+On macOS or Linux, see [macOS and Linux](#macos-and-linux) below.
+
+**Windows:** Windows 10 or 11, 64-bit, with [winget](https://learn.microsoft.com/windows/package-manager/winget/) (it comes with Windows 11 and recent Windows 10).
 You need a Claude **Pro or Max** plan. Engines may need more: the example needs nothing else; a 3D channel needs Blender; a channel with a cloned voice needs an ElevenLabs key.
 
 1. Download **VideoStudioSetup.exe** from the [Releases](https://github.com/GabrielVigioli/video-studio/releases) page.
@@ -168,6 +171,40 @@ start.cmd
 To use your browser instead: `python app.py --browser`. The server listens on `127.0.0.1:8765`; set `SS_PORT` to change it.
 
 </details>
+
+### macOS and Linux
+
+There is no setup wizard yet: `install.sh` checks what is missing, tells you the command for each piece, then installs the Python parts in a `.venv` folder.
+
+1. Install what the app needs, if your system does not have it yet:
+
+   | | macOS ([Homebrew](https://brew.sh)) | Debian / Ubuntu |
+   |---|---|---|
+   | Python 3.12 or newer | `brew install python` | `sudo apt install python3 python3-venv` |
+   | ffmpeg | `brew install ffmpeg` | `sudo apt install ffmpeg` |
+   | yt-dlp (optional) | `brew install yt-dlp` | `sudo apt install yt-dlp` |
+   | [Claude Code](https://claude.com/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash` | same |
+
+   Other Linux distributions: the same programs from your package manager.
+2. Get the app and run the installer:
+
+   ```bash
+   git clone https://github.com/GabrielVigioli/video-studio.git
+   cd video-studio
+   ./install.sh
+   ```
+
+   It makes `.venv`, installs `pywebview` (with Qt's web view on Linux) and `playwright` with its Chromium, and writes `start.sh`.
+3. Start the app with `./start.sh`. The first time, the **Setup** page checks the Claude login: click **Connect to Claude** and a Terminal window opens the sign-in.
+
+Differences from Windows:
+
+- The **Setup** page shows the `brew` or `apt` command for a missing program instead of an install button.
+- The example channel speaks with Piper: the first voice run downloads it (about 60 MB). The 3D scenes use Playwright's Chromium instead of Edge.
+- On Linux without a working app window (no Qt/GTK web view), the app opens in your browser instead. `./start.sh --browser` does that on purpose.
+- If Chromium fails to start on Linux, install its system libraries once: `sudo .venv/bin/python -m playwright install-deps chromium`.
+- Deleted episodes go to the Trash (`~/.Trash` on macOS, `~/.local/share/Trash/files` on Linux).
+- Channels you create bring their own engines: a Blender engine needs Blender (on macOS the app finds it in `/Applications/Blender.app`).
 
 ## How to use it
 
@@ -207,7 +244,7 @@ video-studio/
   youtube.py          posting and numbers (YouTube Data and Analytics APIs, standard library only)
   editor.py           the review editor's backend: timeline lanes, waveforms, notes
   ui/                 the interface (plain HTML, CSS and JavaScript, no build step)
-  examples/starter/   the example channel as an engine pack folder (three.js + ffmpeg + the Windows voice)
+  examples/starter/   the example channel as an engine pack folder (three.js + ffmpeg + a free offline voice)
   channels.json       your channels (created on first use, not in git)
   prefs.json          the UI language and the channel order (not in git)
   keys.json           API keys you enter on the Setup page (not in git)

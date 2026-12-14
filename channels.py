@@ -1,6 +1,6 @@
 """Channels as a whole: the list the UI shows, new, delete, engine packs in and out, and a channel's own commands.
 """
-import config, episodes, automation, sessions
+import config, episodes, automation, sessions, system
 import glob, json, os, re, shutil, subprocess, sys, threading, time, unicodedata
 from urllib.parse import quote
 
@@ -19,7 +19,7 @@ def channels_state():
         L = lay.get(c["id"], {}); order = L.get("order", [])
         eps.sort(key=lambda e: order.index(e["slug"]) if e["slug"] in order else -1)  # stable: unplaced (new) ones stay newest first, on top
         for e in eps: e["posted"] = e["slug"] in L.get("posted", [])
-        res.append({k: c.get(k) for k in ("id", "name", "mono", "about", "skill", "style", "lang", "layout")} | {"episodes": eps, "study": style_info(c), "mode": automation.mode_get(c["id"])})
+        res.append({k: c.get(k) for k in ("id", "name", "mono", "about", "skill", "style", "lang", "layout", "kind")} | {"episodes": eps, "study": style_info(c), "mode": automation.mode_get(c["id"])})
     return res
 
 
@@ -79,6 +79,11 @@ def new_channel(name, refs, prompt):
 def recycle(p):
     """Send a folder to the Windows Recycle Bin (the user can restore it), never a plain delete. A folder too big for the
     Bin is not destroyed silently: Windows asks first (FOF_WANTNUKEWARNING), and a no raises OSError."""
+    if system.PLATFORM != "win32":  # no Recycle Bin API: the user's Trash folder (a plain move; macOS and freedesktop both have one)
+        trash = os.path.expanduser("~/.Trash" if system.PLATFORM == "darwin" else "~/.local/share/Trash/files")
+        os.makedirs(trash, exist_ok=True)
+        shutil.move(p, os.path.join(trash, f"{os.path.basename(p)}-{int(time.time())}"))
+        return
     import ctypes
     from ctypes import wintypes
     class Op(ctypes.Structure):  # SHFILEOPSTRUCTW
@@ -138,8 +143,10 @@ def delete_channel(cid):
         for k in [k for k in sessions.convs if k.split(":")[0] == cid]:
             s = sessions.convs.pop(k)
             if s.alive(): s.proc.terminate()
+        # a skill other channels still use (every brand shares brand-video) stays
+        shared = any(x["id"] != cid and x.get("skill") == c.get("skill") for x in config.CHANNELS)
         try:
-            for d, root in ((c["cwd"], config.VIDEOS), (os.path.join(config.SKILLS, c["skill"]), config.SKILLS)):
+            for d, root in ((c["cwd"], config.VIDEOS), *(() if shared else ((os.path.join(config.SKILLS, c["skill"]), config.SKILLS),))):
                 if os.path.isdir(d) and os.path.realpath(d).startswith(os.path.realpath(root) + os.sep): recycle(d)
         except OSError: return "Não consegui mover a pasta para a Lixeira. Feche o que estiver usando ela.", 409
         with open(config.CHJSON, "w", encoding="utf-8") as f: json.dump([u for u in user if not (isinstance(u, dict) and u.get("id") == cid)], f, ensure_ascii=False, indent=1)
@@ -238,7 +245,7 @@ TEXT_EXT = (".md", ".py", ".json", ".ps1", ".txt", ".cmd", ".bat", ".js", ".yml"
 def portability(c, files):
     """What would tie a pack to this PC: this user's home or a network share written in a file, or another skill of this
     PC that does not go in the pack. Also the *_API_KEY names its files read. Returns ([warning, ...], {key, ...})."""
-    home = os.path.expanduser("~").lower()
+    home = os.path.expanduser("~").lower().replace("/", "\\")  # compared with flat, where every / became \
     others = [n for n in (os.listdir(config.SKILLS) if os.path.isdir(config.SKILLS) else []) if "-" in n and n != c["skill"]]  # one-word names hit plain words
     warn, keys = [], set()
     for src, arc in files:
@@ -289,7 +296,8 @@ def needs_of(c):
 # and the folders a normal install puts it in when it does not go on PATH (Blender, for one, never does).
 PROGRAMS = {
     "blender": {"winget": "BlenderFoundation.Blender", "url": "https://www.blender.org/download/",
-                "dirs": [r"%ProgramFiles%\Blender Foundation\Blender*", r"%LOCALAPPDATA%\Programs\Blender Foundation\Blender*"]},
+                "dirs": [r"%ProgramFiles%\Blender Foundation\Blender*", r"%LOCALAPPDATA%\Programs\Blender Foundation\Blender*"]
+                if os.name == "nt" else ["/Applications/Blender.app/Contents/MacOS"]},  # macOS file system ignores case: "blender" finds Blender
     "ffmpeg": {"fix": "ffmpeg", "url": "https://www.gyan.dev/ffmpeg/builds/"},
     "ffprobe": {"fix": "ffmpeg", "url": "https://www.gyan.dev/ffmpeg/builds/"},
     "yt-dlp": {"fix": "ytdlp", "url": "https://github.com/yt-dlp/yt-dlp#installation"},
@@ -303,10 +311,10 @@ PROGRAMS = {
 def find_program(name):
     """Where a program is: on PATH, or in a known install folder of PROGRAMS (newest version first). "" if nowhere."""
     hit = shutil.which(name)
-    if hit or os.name != "nt": return hit or ""
+    if hit: return hit
     for d in PROGRAMS.get(name, {}).get("dirs", []):
-        for f in sorted(glob.glob(os.path.join(os.path.expandvars(d), name + ".exe")), reverse=True):
-            return f
+        for f in sorted(glob.glob(os.path.join(os.path.expandvars(d), name + (".exe" if os.name == "nt" else ""))), reverse=True):
+            if os.path.isfile(f): return f
     return ""
 
 
@@ -353,7 +361,7 @@ def engine_cmd(c, slug, cmd, t=0.0, folder=None):
         try:
             with open(log, "w", encoding="utf-8", errors="replace") as f:
                 p = subprocess.run(args, cwd=c["cwd"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, errors="replace", timeout=ENGINE_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                   text=True, errors="replace", timeout=ENGINE_TIMEOUT, creationflags=system.NOWIN)
                 f.write(p.stdout)
             code, out = p.returncode, p.stdout
             if cmd == "frame" and code == 0:

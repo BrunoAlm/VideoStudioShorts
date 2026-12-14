@@ -9,7 +9,7 @@ So a new route needs one `expect(...)` line below.
 import glob, inspect, json, os, re, tempfile, threading, time, urllib.error, urllib.request
 from urllib.parse import quote
 from http.server import ThreadingHTTPServer
-import app, config, episodes, channels, automation, sessions, routes, pcsetup, youtube
+import app, config, system, episodes, channels, automation, sessions, routes, pcsetup, youtube, library, brands, routes_brand
 
 # ---------- a sandbox: one channel "demo" with one episode "fox", every file the app writes inside a temp folder
 T = tempfile.mkdtemp(prefix="ss_routes_")
@@ -19,7 +19,7 @@ config.PREFS, config.KEYS, config.CHJSON = (os.path.join(T, n) for n in ("prefs.
 config.VIDEOS, config.SKILLS, channels.EXPORTS, config.ENTREGAS = (os.path.join(T, n) for n in ("videos", "skills", "exports", "deliveries"))
 youtube.FILE = os.path.join(T, "youtube.json")  # no YouTube login: nothing here reaches Google
 pcsetup.claude_login = lambda: (False, "")
-opened = []; os.startfile = opened.append  # /api/open would open Explorer
+opened = []; system.open_path = opened.append  # /api/open would open Explorer
 
 C = {"id": "demo", "name": "Demo", "mono": "DM", "about": "", "skill": "demo-video", "cwd": os.path.join(config.VIDEOS, "demo"), "layout": "generic"}
 config.CHANNELS[:] = [C]; config.CH.clear(); config.CH["demo"] = C
@@ -94,6 +94,7 @@ assert expect(200, "/api/engine_cmd?ch=demo") == {"cmd": None, "slug": None, "co
 assert expect(200, f"/api/notes?{Q}") == [] and expect(200, f"/api/stills?{Q}") == {}
 expect(404, "/api/notes?ch=demo&slug=nope"); expect(404, "/api/stills?ch=nope&slug=fox")
 expect(403, "/api/peaks?p=" + quote(os.path.join(T, "prefs.json")))  # outside the channel folders
+expect(403, "/api/strip?p=" + quote(os.path.join(T, "prefs.json")))  # outside the channel folders
 assert expect(200, "/file?p=" + quote(SCRIPT)).startswith("## TITLE")
 expect(404, "/file?p=" + quote(config.PREFS)); expect(404, "/file?p=" + quote(os.path.join(EP, "..", "..", "..", "prefs.json")))
 expect(404, "/thumb?p=" + quote(SCRIPT))  # only mp4 and png
@@ -187,13 +188,158 @@ expect(200, "/api/approve", {**E, "slug": "fox", "stage": "script"}); assert sai
 assert episodes.status(C, "fox", EP)["next"] != "script"
 expect(400, "/api/say", {"ch": "nope", "text": "hi"}); expect(404, "/api/nope", E)
 
+# ---------- simple mode: a brand, one video, its project, uploads, media, export, store, library, providers
+os.environ.pop("FREESOUND_API_KEY", None); os.environ.pop("ELEVENLABS_API_KEY", None)
+library.music_pack = lambda *a, **k: 0  # a new brand fetches the free music pack: not in a test
+routes_brand.EXPORT.clear()
+assert expect(200, "/api/brands")["brands"] == []
+expect(400, "/api/brand_new", {"name": ""}); expect(400, "/api/brand_new", {"name": "a/b"})
+B = expect(200, "/api/brand_new", {"name": "Padaria Sol", "handle": "padaria.sol", "kit": {"colors": ["#123456", "red"], "font": "Comic"}})
+BID = B["id"]; assert B["kit"]["colors"] == ["#123456"] and B["kit"]["font"] == "Montserrat" and B["kit"]["handle"] == "@padaria.sol"
+expect(409, "/api/brand_new", {"name": "padaria sol"})
+assert expect(200, "/api/brand_save", {"ch": BID, "kit": {"tone": "alegre"}})["kit"]["tone"] == "alegre"
+assert expect(200, "/api/brand_save", {"ch": BID, "kit": {"voice": {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah", "x": 1}}})["kit"]["voice"] == {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah"}
+assert "voice" not in expect(200, "/api/brand_save", {"ch": BID, "kit": {"voice": {"id": "../x"}}})["kit"]
+assert "Falta a chave" in expect(400, "/api/voices")["error"]
+expect(404, "/api/brand_save", {"ch": "demo", "kit": {}})  # a channel, not a brand
+expect(400, "/api/brand_save", {"ch": BID, "kit": "x"})
+expect(400, "/api/brand_scan", {"url": "oi tudo bem"}); expect(400, "/api/brand_scan", {"url": "http://127.0.0.1:1/"})  # never a private address
+expect(400, "/api/brand_scan", {"urls": ["http://127.0.0.1:1/", "http://192.168.0.1/"]}); expect(400, "/api/brand_scan", {"urls": []})
+PNG = bytes([137, 80, 78, 71, 13, 10, 26, 10]) + b"0" * 64
+up = lambda q, data=PNG: expect(*q[:1], f"/api/brand/upload?ch={BID}&{q[1]}", raw=data)
+assert up((200, "role=logo&name=meu%20logo.png"))["kit"]["logo"] == "logo.png"
+assert up((200, "name=../../p%C3%A3o.jpg"))["rel"] == "media/p_o.jpg"  # no way out of media/
+up((400, "name=x.html")); up((400, "role=logo&name=x.mp3")); expect(404, "/api/brand/upload?ch=demo&name=x.png", raw=PNG)
+expect(400, "/api/brand_from", {"sources": []}); expect(400, "/api/brand_from", {"sources": [os.path.join(T, "nope")]})
+SRC = os.path.join(T, "Loja Sol"); os.makedirs(os.path.join(SRC, "fotos"))  # Nova marca from a folder: its photos, logo* as the logo
+for n in ("fotos/vitrine.jpg", "Logo Sol.png", "nota.txt"): open(os.path.join(SRC, n), "wb").write(PNG)
+sessions.conv = lambda ch, ep: fake if ch == "demo" or (ch, ep) == ("loja_sol", "_marca") else None  # the new brand's own chat
+F = expect(200, "/api/brand_from", {"sources": [SRC, ""]})
+assert F["name"] == "Loja Sol" and F["kit"]["logo"] == "logo.png" and [m["name"] for m in F["media"]] == ["vitrine.jpg"], F
+assert said()[0] == "say" and SRC in said()[1] and "copiou 2 arquivos" in said()[1], said()
+assert expect(200, "/api/brand_from", {"sources": [SRC]})["name"] == "Loja Sol 2"  # the name is taken: the next one
+expect(400, "/api/video_new", {"ch": BID, "brief": {"topic": "x"}}); expect(404, "/api/video_new", {"ch": "demo", "brief": {"topic": "promo"}})
+V = expect(200, "/api/video_new", {"ch": BID, "brief": {"topic": "Promoção de sábado", "media": ["media/p_o.jpg", "../brand.json"]}})["slug"]
+VQ = f"ch={BID}&slug={V}"
+P = expect(200, f"/api/project?{VQ}"); MB = P["base"]; assert MB == f"/media/{brands.MEDIA_KEY}/{BID}/{V}/" and P["undo"] == 0
+expect(404, f"/api/project?ch={BID}&slug=..")
+assert expect(200, MB + "media/p_o.jpg") and expect(200, MB + "media/marca_logo.png")
+expect(404, f"/media/{BID}/{V}/media/p_o.jpg"); expect(404, f"/media/wrongkey/{BID}/{V}/media/p_o.jpg")  # only with this run's key
+for bad in ("brief.json/../../x", "..%2f_marca/brand.json", "media/../../_marca/brand.json"):
+    expect(404, MB + bad)
+os.makedirs(os.path.join(config.VIDEOS, BID, V, "scenes")); open(os.path.join(config.VIDEOS, BID, V, "media", "x.html"), "w").close()
+expect(404, MB + "media/x.html")  # html only from scenes/
+open(os.path.join(config.VIDEOS, BID, V, "scenes", "s.html"), "w").write("<p>scene</p>")
+def heads(path, site=None):
+    req = urllib.request.Request(URL + path, headers={"Sec-Fetch-Site": site} if site else {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r: return r.status, r.headers
+    except urllib.error.HTTPError as e: return e.code, e.headers
+code, hd = heads(MB + "scenes/s.html")  # Claude's HTML runs sandboxed: an opaque origin, no reach into the app
+assert code == 200 and hd["Content-Security-Policy"] == "sandbox allow-scripts" and hd["Access-Control-Allow-Origin"] == "null"
+assert heads(MB + "media/p_o.jpg", "cross-site")[0] == 200  # the sandboxed scene's own loads look cross-site: the key lets them in
+assert heads(f"/media/nokey/{BID}/{V}/media/p_o.jpg", "cross-site")[0] == 403 and heads("/api/state", "cross-site")[0] == 403
+assert heads("/player/scene.js", "cross-site")[0] == 200  # every scene loads the bridge from its opaque origin (a 403 left 3D scenes blank)
+assert "</script" not in open(os.path.join(config.UI, "player", "scene.js"), encoding="utf-8").read().lower()  # safe to inline in a <script>
+add = {"track": "base", "clip": {"type": "image", "src": "media/p_o.jpg", "at": 0, "dur": 3}}
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "add": add}); assert P["undo"] == 1
+cid = P["project"]["tracks"][0]["clips"][0]["id"]
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "changes": {cid: {"src": "../../_marca/brand.json"}}})
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "changes": {"nope": {"dur": 2}}})
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "add": {"track": "base", "clip": "x"}})  # malformed: 400, not 500
+# split = shorten one clip and add its second half; move to another track = remove plus add with the same id
+half = {"track": "base", "clip": {"type": "image", "src": "media/p_o.jpg", "at": 1.5, "dur": 1.5}}
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "changes": {cid: {"dur": 1.5}}, "add": [half]})
+assert [c["dur"] for c in P["project"]["tracks"][0]["clips"]] == [1.5, 1.5] and P["undo"] == 2
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "newtrack": {"kind": "visual"}, "add": [{**half, "track": "new"}]})
+nt = P["project"]["tracks"][-1]["id"]; assert nt == "visual1" and len(P["project"]["tracks"][-1]["clips"]) == 1
+P = expect(200, "/api/project_undo", {"ch": BID, "slug": V})
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "newtrack": {"kind": "visual"}})
+assert P["project"]["tracks"][-1]["id"] == nt
+moved = {**P["project"]["tracks"][0]["clips"][0]}; moved.pop("type", None)
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "remove": [cid], "add": [{"track": nt, "clip": {**moved, "type": "image"}}]})
+assert [c["id"] for c in P["project"]["tracks"][-1]["clips"]] == [cid] and cid not in [c["id"] for c in P["project"]["tracks"][0]["clips"]]
+P = expect(200, "/api/project_edit", {"ch": BID, "slug": V, "tracks": {nt: {"hidden": True}}})
+assert P["project"]["tracks"][-1].get("hidden") is True
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "tracks": {nt: {"locked": True}}})
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "tracks": {"nope": {"hidden": True}}})
+expect(400, "/api/project_edit", {"ch": BID, "slug": V, "remove": ["nope"]})
+for _ in range(4): expect(200, "/api/project_undo", {"ch": BID, "slug": V})
+info = expect(200, "/api/media_info", {"ch": BID, "slug": V, "rel": "media/p_o.jpg"})
+assert info["strip"] is None and info["peaks"] == [] and info["dur"] is None
+expect(404, "/api/media_info", {"ch": BID, "slug": V, "rel": "../brand.json"})
+expect(404, "/api/media_info", {"ch": BID, "slug": V, "rel": "media/none.mp4"})
+assert expect(200, "/api/project_undo", {"ch": BID, "slug": V})["redo"] == 5
+expect(404, "/api/project_undo", {"ch": BID, "slug": "nope"})
+VD = brands.video_dir(config.CH[BID], V)
+try: brands.copy_music(VD, os.path.join(T, "x.mp3")); raise AssertionError("a file outside the library")
+except ValueError: pass
+calls = []  # the narration: ElevenLabs is faked; the same text twice is refused (paid)
+brands._eleven = lambda path, body=None: calls.append(path) or {"audio_base64": "SUQz", "alignment": {
+    "characters": list("Oi, pão!"), "character_start_times_seconds": [i / 10 for i in range(8)], "character_end_times_seconds": [i / 10 + .1 for i in range(8)]}}
+brands._eleven = (lambda f: lambda path, body=None: {"voices": [{"voice_id": "v1", "name": "Ana", "preview_url": "https://x/p.mp3", "labels": {"gender": "female"}}]}
+                  if path == "/voices" else f(path, body))(brands._eleven)
+assert expect(200, "/api/voices")["voices"][0] == {"id": "v1", "name": "Ana", "preview": "https://x/p.mp3", "gender": "female", "age": None, "accent": None, "use_case": None, "description": None}
+try: brands.cutout(VD, os.path.join(T, "fora.png")); raise AssertionError("a photo outside the brand")
+except ValueError: pass
+open(os.path.join(VD, "voice.txt"), "w", encoding="utf-8").write("Oi, pão!")
+vo = brands.voice(VD, "EXAVITQu4vr4xnSDxMaL")
+assert vo == {"src": "media/voz_1.mp3", "dur": 0.8, "words": "media/words.json"}, vo
+assert json.load(open(os.path.join(VD, "media", "words.json"), encoding="utf-8")) == [{"w": "Oi,", "t0": 0.0, "t1": 0.3}, {"w": "pão!", "t0": 0.4, "t1": 0.8}]
+try: brands.voice(VD, "EXAVITQu4vr4xnSDxMaL"); raise AssertionError("paid twice")
+except ValueError: assert len(calls) == 1
+assert expect(200, "/api/export") == []
+expect(200, "/api/export", {"ch": BID, "slug": V})  # nothing on the timeline: the job ends with an error, the app stays up
+for _ in range(100):
+    if expect(200, "/api/export")[0]["stage"] == "error": break
+    time.sleep(0.1)
+X = expect(200, "/api/export"); assert len(X) == 1 and X[0]["stage"] == "error" and X[0]["ch"] == BID and X[0]["title"], X
+expect(200, "/api/export_seen", {"ch": BID, "slug": V}); assert expect(200, "/api/export") == []  # closed: no card after a reload
+expect(400, "/api/share", {"ch": BID, "slug": V, "name": "video_v1.mp4"}); expect(404, "/api/share", {"ch": BID, "slug": "x"})
+expect(200, "/api/share_stop", {})
+assert expect(200, f"/api/store?ch={BID}")["installed"] == {}
+expect(400, "/api/store_install", {"ch": BID, "id": "nope"}); expect(400, "/api/store_install", {"id": "promo-video"})
+expect(400, "/api/store_remove", {"ch": BID, "id": "promo-video"})
+lib = os.path.join(config.LOGS, "library"); os.makedirs(lib, exist_ok=True)
+open(os.path.join(lib, "song.mp3"), "wb").write(b"ID3" + b"0" * 64)
+library.set_meta(os.path.join(lib, "song.mp3"), {"kind": "music", "license": "CC BY 4.0", "credit": "Song by Ana (CC BY 4.0)"})
+M = expect(200, "/api/project_music", {"ch": BID, "slug": V, "path": os.path.join(lib, "song.mp3")})
+mus = [c for t in M["project"]["tracks"] for c in t["clips"] if c["type"] == "audio"]
+assert [(c["src"], c["credit"]) for c in mus] == [("media/song.mp3", "Song by Ana (CC BY 4.0)")] and mus[0]["id"].startswith("u") and "Song by Ana" in M["post"]
+expect(400, "/api/project_music", {"ch": BID, "slug": V, "path": SCRIPT}); expect(404, "/api/project_music", {"ch": BID, "slug": "x", "path": ""})
+open(os.path.join(lib, "two.mp3"), "wb").write(b"ID3" + b"1" * 64)
+expect(400, "/api/project_music", {"ch": BID, "slug": V, "path": os.path.join(lib, "two.mp3")})  # no license: a business may not post it
+assert [i["name"] for i in expect(200, "/api/library?kind=music&cleared=1")["items"]] == ["song.mp3"]
+library.set_meta(os.path.join(lib, "two.mp3"), {"license": "CC0"})
+M = expect(200, "/api/project_music", {"ch": BID, "slug": V, "path": os.path.join(lib, "two.mp3")})  # a second pick replaces the music, never adds a 2nd track
+assert [c["src"] for t in M["project"]["tracks"] for c in t["clips"] if c["type"] == "audio"] == ["media/two.mp3"] and M["post"].count("Song by Ana") == 1
+assert isinstance(expect(200, "/api/library?q=whoosh&limit=x")["items"], list)
+expect(400, "/api/library_meta", {"path": SCRIPT, "meta": {}}); expect(400, "/api/library_fetch", {"q": "rain"})  # no key: nothing leaves the PC
+assert "claude" in expect(200, "/api/providers")["providers"]
+expect(400, "/api/provider", {"ch": BID, "provider": "nope"}); expect(400, "/api/provider", {"provider": "claude"})
+assert expect(200, "/api/provider", {"ch": BID, "provider": "claude"})["provider"] == "claude"
+assert expect(200, f"/api/connectors?ch={BID}")["connectors"]; expect(400, "/api/connectors?ch=nope")
+expect(400, "/api/connectors", {"ch": BID, "id": "nope", "on": True}); expect(400, "/api/connectors", {"id": "playwright"})
+# notes on a brand video: the channel note routes, the frame drawn from the layers, the clips and texts as context
+sessions.conv = lambda ch, ep: fake if ch in ("demo", BID) else None
+expect(200, "/api/project_edit", {"ch": BID, "slug": V, "newtrack": {"kind": "overlay"}, "add": [
+    {"track": "new", "clip": {"type": "text", "text": "Só sábado", "at": 0, "dur": 3}}, {"track": "base", "clip": {"type": "image", "src": "media/p_o.jpg", "at": 0, "dur": 3}}]})
+bn = expect(200, "/api/note", {"ch": BID, "slug": V, "note": {"video": "project.json", "t0": 1, "frame": 30, "text": "logo maior"}})
+expect(403, "/api/note_frame", {"ch": BID, "slug": V, "id": bn["id"], "video": SCRIPT, "t": 1})
+expect(400, "/api/note_frame", {"ch": BID, "slug": V, "id": bn["id"], "video": "project.json", "t": "x"})
+img = expect(200, "/api/note_frame", {"ch": BID, "slug": V, "id": bn["id"], "video": "project.json", "t": 1, "frames": [30]})["imgs"]
+assert len(img) == 1 and os.path.isfile(img[0]) and expect(200, f"/api/notes?{VQ}")[0]["img"] == img[0]
+assert expect(200, "/api/notes_send", {"ch": BID, "slug": V}) == {"sent": 1}
+assert all(w in fake.calls[-1][1] for w in ("logo maior", "Só sábado", "p_o.jpg", "1.00 s"))
+assert expect(200, "/api/brands")["brands"][0]["videos"][0]["slug"] == V
+
 # ---------- the route tables
-want = {("GET", p) for p in routes.GET} | {("POST", p) for p in (*routes.POST, *routes.SESSION, "/api/engine_import")}
+want = {("GET", p) for p in routes.GET} | {("POST", p) for p in (*routes.POST, *routes.SESSION, "/api/engine_import", "/api/brand/upload")}
 assert not want - hit, f"routes without a request in test_routes.py: {sorted(want - hit)}"
 assert not set(routes.POST) & set(routes.SESSION), "a path in POST hides the same path in SESSION"
 for table, n in ((routes.GET, 2), (routes.POST, 3), (routes.SESSION, 2)):  # fn(h, q) / fn(h, body, c) / fn(body, s)
     for p, fn in table.items(): assert len(inspect.signature(fn).parameters) == n, f"{p}: {fn.__name__} is in the wrong table"
-known = set(routes.GET) | set(routes.POST) | set(routes.SESSION) | {"/api/engine_import"}
+known = set(routes.GET) | set(routes.POST) | set(routes.SESSION) | {"/api/engine_import", "/api/brand/upload"}
 ui = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 for f in glob.glob(os.path.join(ui, "*.js")):
     for p in set(re.findall(r"""['"`](/api/[a-z_/]+|/file|/thumb|/events)(?=['"`?])""", open(f, encoding="utf-8").read())):

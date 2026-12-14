@@ -1,6 +1,6 @@
 """Self-checks of the app against temp folders, never your real channels.  Run: python check.py"""
 import os, re, tempfile
-import app, config, episodes, analytics, channels, automation, sessions, pcsetup
+import app, config, episodes, analytics, channels, automation, sessions, pcsetup, system
 config.PREFS = os.devnull; assert config.load_prefs() == {"lang": config.OS_LANG} and config.OS_LANG in config.LANGS  # first run: the language of Windows
 config.load_prefs = dict  # no prefs.json: the messages come in the source language, whatever this PC uses
 
@@ -223,16 +223,16 @@ with tempfile.TemporaryDirectory() as root:
     s, body = call("/api/setup")
     j = json.loads(body); mine = next(x for x in j["channels"] if x["id"] == "setup_demo")
     assert s == 200 and "sk-123" not in body and [t["id"] for t in j["tools"]] == ["claude", "login", "ffmpeg", "ytdlp"]  # the value never reaches the page
-    assert mine["programs"] == [{"name": "blender_xyz_nope", "ok": False, "at": "", "fix": "", "url": ""}] and mine["keys"] == [{"name": "CHECK_DEMO_API_KEY", "ok": True, "saved": True}]
+    assert mine["programs"] == [{"name": "blender_xyz_nope", "ok": False, "at": "", "fix": "", "url": "", **({"hint": system.install_hint("blender_xyz_nope")} if system.PLATFORM != "win32" else {})}] and mine["keys"] == [{"name": "CHECK_DEMO_API_KEY", "ok": True, "saved": True}]
     assert mine["readme"] is False and call("/api/setup/readme", {"ch": "setup_demo"})[0] == 404  # no README, nothing opens
     open(os.path.join(root, "README.md"), "w").close()
     assert pcsetup.engine_readme(c) == os.path.join(root, "README.md")
     assert call("/api/setup/key", {"name": "PATH", "value": "x"})[0] == 400 and call("/api/setup/fix", {"step": "python"})[0] == 400
     assert call("/api/setup/fix", {"step": "winget:Evil.Package"})[0] == 400  # only the packages of PROGRAMS install from the page
     # a program outside PATH counts when it sits in a known install folder (Blender never goes on PATH)
-    os.makedirs(os.path.join(root, "Prog", "Tool 2")); open(os.path.join(root, "Prog", "Tool 2", "xyz_tool.exe"), "w").close()
+    os.makedirs(os.path.join(root, "Prog", "Tool 2")); exe = os.path.join(root, "Prog", "Tool 2", "xyz_tool" + (".exe" if os.name == "nt" else "")); open(exe, "w").close()
     channels.PROGRAMS["xyz_tool"] = {"dirs": [os.path.join(root, "Prog", "Tool*")]}
-    assert channels.find_program("xyz_tool") == os.path.join(root, "Prog", "Tool 2", "xyz_tool.exe") and channels.lacking({"programs": ["xyz_tool"], "env": []}) == []
+    assert channels.find_program("xyz_tool") == exe and channels.lacking({"programs": ["xyz_tool"], "env": []}) == []
     del channels.PROGRAMS["xyz_tool"]
     assert call("/api/setup/key", {"name": "CHECK_DEMO_API_KEY", "value": ""})[0] == 200
     assert "CHECK_DEMO_API_KEY" not in os.environ and config.load_keys() == {}
