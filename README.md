@@ -39,7 +39,7 @@ To be clear about what you get:
 ## Highlights
 
 - **Channels, not projects.** Each series is a channel with its own skill, folder and episode list. Drag channels in the sidebar to put them in your order.
-- **Make a channel from references.** Paste YouTube links, local mp4s or a description. Claude studies the style, writes a style report for you to approve, then writes the channel's skill.
+- **Make a channel from references.** Paste YouTube links, local mp4s or a description. Claude studies the style, writes a style report for you to approve, then writes the channel's skill. No references? Open **My style** and pick the look by clicking: 30 presets, colors, font, caption and motion, shown live in a 9:16 frame.
 - **One Claude session per episode.** Headless `claude -p` runs in the background. Close the tab and come back; the conversation is kept. Open episodes of several channels in tabs.
 - **Six clear steps.** Idea, Script, Voice, Test, Final, Posting. Nothing renders before the script is OK.
 - **Automation per channel.** *Review* (you approve the script and the test), *Mixed* (you approve only the script; the rest runs and posts on a schedule) or *Automatic* (nothing waits for you). Set the posting times for the last two.

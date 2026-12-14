@@ -1642,14 +1642,84 @@ async function installPack(file, q = '') {
   if (j.missing.length) return show('setup');  // what is missing, each with its button or its key box
   if (ch) show(ch.id);
 };
+// "Meu estilo": the look picked by clicking, drawn live in a 9:16 frame with the example engine's numbers. Open on submit,
+// it goes as text at the end of the prompt (channels.new_channel writes it into _style/brief.md); closed, it sends nothing.
+// name, background, accent, caption text, caption outline, font, caption px, outline px, capitals, label corners, motion (the order of STY_F)
+const STY_PRE = [
+  ['Noite', '#111a45', '#ffd23f', '#ffffff', '#000000', 'Segoe UI Black', 96, 16, 1, 'pílula', 'saltado'], ['Brasa', '#1a1310', '#f28b3c', '#fff4e6', '#000000', 'Segoe UI Black', 96, 14, 1, 'arredondado', 'rápido'],
+  ['Papel', '#efe4cf', '#c8402f', '#1d1a16', '#fffaf0', 'Georgia', 88, 10, 0, 'reto', 'calmo'], ['Menta', '#0f2a26', '#5ef2b8', '#ffffff', '#04110f', 'Bahnschrift', 96, 12, 1, 'arredondado', 'rápido'],
+  ['Doce', '#ffc2d6', '#ff3d7f', '#ffffff', '#3a0f24', 'Comic Sans MS', 92, 16, 0, 'pílula', 'saltado'], ['Céu', '#6cc0f5', '#e02a4a', '#ffffff', '#12284a', 'Segoe UI Black', 96, 16, 1, 'pílula', 'saltado'],
+  ['Neon', '#0a0014', '#00f0ff', '#ffffff', '#6a00ff', 'Impact', 104, 10, 1, 'reto', 'rápido'], ['Jornal', '#f4f1ea', '#b3001b', '#111111', '#f4f1ea', 'Times New Roman', 92, 8, 0, 'reto', 'calmo'],
+  ['Terminal', '#06120a', '#39ff6a', '#c8ffd6', '#000000', 'Consolas', 84, 8, 0, 'reto', 'rápido'], ['Quadrinhos', '#ffe14d', '#e6212b', '#ffffff', '#000000', 'Comic Sans MS', 100, 20, 1, 'arredondado', 'saltado'],
+  ['Floresta', '#16301c', '#f2c14e', '#f7f3e3', '#0b1a0e', 'Trebuchet MS', 92, 14, 1, 'arredondado', 'calmo'], ['Oceano', '#06304a', '#4fd1ff', '#ffffff', '#021521', 'Bahnschrift', 96, 14, 1, 'pílula', 'calmo'],
+  ['Pôr do sol', '#3b1437', '#ff8a3d', '#fff0d9', '#1a0718', 'Arial Black', 96, 14, 1, 'pílula', 'calmo'], ['Lava', '#1c0505', '#ff3b1f', '#ffe9a8', '#000000', 'Impact', 108, 12, 1, 'reto', 'saltado'],
+  ['Gelo', '#dff3ff', '#1f6fff', '#0b2545', '#ffffff', 'Franklin Gothic Medium', 92, 12, 1, 'arredondado', 'calmo'], ['Luxo', '#0d0d0d', '#d4af37', '#f5ecd0', '#000000', 'Palatino Linotype', 88, 8, 0, 'reto', 'calmo'],
+  ['Lousa', '#1f3b34', '#ffe36e', '#f8f8f0', '#12241f', 'Ink Free', 100, 6, 0, 'arredondado', 'calmo'], ['Caderno', '#fbfbf5', '#2b6cff', '#1a1a1a', '#fbfbf5', 'Segoe Print', 84, 8, 0, 'arredondado', 'calmo'],
+  ['Retrô', '#f2d8a7', '#d9482b', '#2b3a55', '#f2d8a7', 'Courier New', 88, 6, 1, 'reto', 'rápido'], ['Uva', '#24103f', '#c77dff', '#ffffff', '#12061f', 'Segoe UI Black', 96, 16, 1, 'pílula', 'saltado'],
+  ['Limão', '#d8ff3e', '#ff2e88', '#111111', '#ffffff', 'Arial Black', 96, 12, 1, 'pílula', 'saltado'], ['Cinema', '#000000', '#e50914', '#ffffff', '#000000', 'Bahnschrift', 92, 8, 1, 'reto', 'calmo'],
+  ['Deserto', '#e9c98f', '#9c3d12', '#3b2412', '#f7e7c4', 'Georgia', 92, 10, 1, 'arredondado', 'calmo'], ['Aço', '#2a2f38', '#7fd1ff', '#f0f4f8', '#0e1116', 'Verdana', 84, 12, 1, 'reto', 'rápido'],
+  ['Melancia', '#1f5a3a', '#ff5a79', '#ffffff', '#0d2a1b', 'Trebuchet MS', 96, 14, 1, 'pílula', 'saltado'], ['Meia-noite', '#05060f', '#8fa8ff', '#ffffff', '#000000', 'Franklin Gothic Medium', 92, 12, 1, 'arredondado', 'calmo'],
+  ['Café', '#2b1d14', '#e0a96d', '#fbeedd', '#120b07', 'Palatino Linotype', 92, 10, 0, 'arredondado', 'calmo'], ['Arcade', '#14003a', '#ffe600', '#ffffff', '#ff2bd6', 'Impact', 104, 12, 1, 'reto', 'saltado'],
+  ['Jardim', '#fdf6e3', '#3fa34d', '#24331f', '#ffffff', 'Segoe Print', 84, 8, 0, 'pílula', 'calmo'], ['Tinta', '#ffffff', '#ff4d00', '#111111', '#ffffff', 'Arial Black', 96, 10, 1, 'reto', 'rápido']];
+const STY_F = ['sty_bg', 'sty_ac', 'sty_tx', 'sty_st', 'sty_font', 'sty_size', 'sty_stw', 'sty_up', 'sty_r', 'sty_mv'], STY_SAY = ['Pesa 1 kg', 'Em 3 segundos', '100 vezes maior'];
+const STY_R = { 'pílula': '999px', arredondado: '28px', reto: '0' };
+const styEl = () => $('#newch-form').elements;
+const styGet = k => k === 'sty_up' ? +styEl()[k].checked : styEl()[k].value;
+const stySet = (pre, keys = STY_F) => keys.forEach(k => { const v = pre[STY_F.indexOf(k) + 1]; k === 'sty_up' ? styEl()[k].checked = !!v : styEl()[k].value = v; });
+const styLum = h => { const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const styCon = (a, b) => { const [x, y] = [styLum(a), styLum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };  // WCAG contrast, 1 to 21
+function styPaint() {
+  const e = styEl(), p = $('.sty-prev'), set = (k, v) => p.style.setProperty('--p-' + k, v);
+  STY_F.slice(0, 4).forEach(k => set(k.slice(4), e[k].value));
+  set('on', styCon(e.sty_ac.value, '#14110c') > styCon(e.sty_ac.value, '#ffffff') ? '#14110c' : '#ffffff');
+  set('font', `"${e.sty_font.value}", "Arial Black", sans-serif`); set('size', e.sty_size.value + 'px'); set('stw', e.sty_stw.value + 'px');
+  set('up', e.sty_up.checked ? 'uppercase' : 'none'); set('r', STY_R[e.sty_r.value]);
+  p.dataset.mv = e.sty_mv.value;
+  $('.sty-lab').textContent = e.name.value.trim() || I18N.t('Seu canal');
+  for (const b of $('#sty-gal').children) b.setAttribute('aria-pressed', STY_F.every((k, i) => String(STY_PRE[b.dataset.pre][i + 1]) === String(styGet(k))));
+  // the caption is read against its outline, or against the background when there is none
+  $('.sty-warn').textContent = styCon(e.sty_tx.value, +e.sty_stw.value ? e.sty_st.value : e.sty_bg.value) < 3 ? 'A legenda fica difícil de ler: escolha cores mais distantes para o texto.' : '';
+}
+let styT = 0, styI = 0;
+function styTick() {  // the caption changes like in a video, at the pace of the chosen motion; a new span restarts its entrance
+  clearTimeout(styT);
+  if (!$('#newch').open || !$('#sty').open) return;
+  $('.sty-cap').innerHTML = `<span>${esc(I18N.t(STY_SAY[styI++ % STY_SAY.length])).replace(/\d+/g, '<b>$&</b>')}</span>`;
+  styT = setTimeout(styTick, { calmo: 2400, 'rápido': 900 }[styEl().sty_mv.value] || 1500);
+}
+function styText() {
+  const e = styEl(), mv = { calmo: 'entra devagar, sem pulo', 'rápido': 'troca seca, entrada bem curta', saltado: 'entra com mola e passa um pouco do tamanho' };
+  return ['Estilo próprio, escolhido no app.', 'Use estes valores exatos (quadro 1080x1920):', `- Fundo: ${e.sty_bg.value}`,
+    `- Destaque (números da legenda, etiqueta grande, objeto principal): ${e.sty_ac.value}`, `- Texto da legenda: ${e.sty_tx.value}`,
+    `- Contorno da legenda: ${e.sty_st.value}, ${e.sty_stw.value} px`, `- Legenda: centralizada no quadro (centro em x 540, largura máxima 680 px, de x 200 a 880), um pouco abaixo do meio, com o topo por volta de y 1290 e tudo acima de y 1540`,
+    `- Fonte: ${e.sty_font.value} (se ela não existir neste PC, a mais parecida que existir) no peso mais forte que ela tem, sem negrito falso (font-synthesis: none); legenda de ${e.sty_size.value} px${e.sty_up.checked ? ', em maiúsculas' : ''}`,
+    `- Cantos das etiquetas: ${e.sty_r.value}`, `- Movimento: ${e.sty_mv.value} (${mv[e.sty_mv.value]})`].join('\n');
+}
+const STY_FONT = [...new Set(STY_PRE.map(p => p[5]))];
+$('#sty-fonts').innerHTML = STY_FONT.map((n, i) => `<label><input type="radio" name="sty_font" value="${n}"${i ? '' : ' checked'}><span style="font-family:'${n}';font-weight:700">${n.replace(/ (UI|MS|Medium|Linotype)\b/g, '')}</span></label>`).join('');
+$('#sty-gal').innerHTML = STY_PRE.map(([n, bg, ac, tx, st, font, , stw, up, r], i) => `<button type="button" data-pre="${i}"><i style="background:${bg};color:${tx};font-family:'${font}';`
+  + `-webkit-text-stroke:${stw / 4}px ${st};text-transform:${up ? 'uppercase' : 'none'}" class="no-i18n"><u style="background:${ac};border-radius:${STY_R[r]}"></u><span>Aa <b style="color:${ac}">1</b></span></i><span>${n}</span></button>`).join('');
+$('#sty-gal').onclick = e => { const b = e.target.closest('[data-pre]'); if (b) { stySet(STY_PRE[b.dataset.pre]); styPaint(); styTick(); } };
+$('#sty-rand').onclick = () => {
+  const any = a => a[Math.random() * a.length | 0];
+  stySet(any(STY_PRE), STY_F.slice(0, 4));  // the colors of one style, the font, corners and motion of others
+  for (const n of ['sty_font', 'sty_r', 'sty_mv']) any([...styEl()[n]]).checked = true;
+  styPaint(); styTick();
+};
+$('#newch-form').addEventListener('input', e => { styPaint(); if (e.target.name === 'sty_mv') styTick(); });
+$('#newch-form').addEventListener('reset', () => setTimeout(() => { $('#sty').open = false; styPaint(); }));  // the event comes before the fields go back
+$('#sty').addEventListener('toggle', () => { styPaint(); styTick(); if ($('#sty').open) $('#sty').scrollIntoView({ block: 'start', behavior: 'smooth' }); });  // the frame and "Criar canal" fit below it
+$('#newch').addEventListener('close', () => clearTimeout(styT));
+styPaint();
 $('#newch-form').onsubmit = async e => {
   e.preventDefault();
   const f = e.target, v = k => f.elements[k].value.trim(), err = $('#newch .nf-err');
   if (!v('name')) { err.textContent = 'Dê um nome ao canal.'; return f.elements.name.focus(); }
-  if (!v('refs') && !v('prompt')) { err.textContent = 'Coloque referências, uma descrição ou as duas.'; return f.elements.refs.focus(); }
+  const prompt = [v('prompt'), $('#sty').open && styText()].filter(Boolean).join('\n\n');  // the person's words first: line 1 is the channel's "about"
+  if (!v('refs') && !prompt) { err.textContent = 'Coloque referências, uma descrição ou as duas.'; return f.elements.refs.focus(); }
   $('#newch-ok').disabled = true; err.textContent = '';
   let j = {}, r;
-  try { r = await post('/api/channel_new', { name: v('name'), refs: v('refs'), prompt: v('prompt') }); j = await r.json(); } catch {}
+  try { r = await post('/api/channel_new', { name: v('name'), refs: v('refs'), prompt }); j = await r.json(); } catch {}
   $('#newch-ok').disabled = false;
   if (!r?.ok) { err.textContent = j.error || 'Sem resposta do app.'; return; }
   $('#newch').close();

@@ -282,7 +282,43 @@
     <label class="nf"><span>Nome</span><input name="name" maxlength="40" autocomplete="off" placeholder="Ex.: Contos Rápidos" required></label>
     <label class="nf"><span>Canais ou vídeos de referência</span><textarea name="refs" rows="3" placeholder="Cole links do YouTube, um por linha" title="Também aceita o caminho de um mp4 ou de uma pasta neste PC"></textarea></label>
     <label class="nf"><span>Como são os vídeos deste canal?</span><textarea name="prompt" rows="3" placeholder="Ex.: histórias curtas de golpes espertos, narradas em inglês, com bonecos 2D"></textarea></label>
-    <p class="nf-help">Preencha um dos dois, ou os dois. Downloads grandes ou gastos de créditos, o Claude pergunta antes. Sem ideia? <button type="button" class="link" id="newch-example" title="Instala o canal de exemplo: fatos narrados com a voz grátis do Windows e legendas, só com ffmpeg">Comece por um canal de exemplo.</button></p>
+    <details class="sty" id="sty">
+      <summary><span><strong>Meu estilo</strong><small>Sem referência? Escolha as cores, a fonte e o movimento, e veja na hora como fica.</small></span></summary>
+      <div class="sty-body">
+        <div class="sty-ctl">
+          <div class="sty-row"><span class="sty-h">Estilos prontos</span><div class="sty-gal" id="sty-gal"></div></div>
+          <div class="sty-row"><span class="sty-h">Cores</span><div class="sty-cols">
+            <label><input type="color" name="sty_bg" value="#111a45"><span>Fundo</span></label>
+            <label><input type="color" name="sty_ac" value="#ffd23f"><span>Destaque</span></label>
+            <label><input type="color" name="sty_tx" value="#ffffff"><span>Texto</span></label>
+            <label><input type="color" name="sty_st" value="#000000"><span>Contorno</span></label>
+          </div></div>
+          <div class="sty-row"><span class="sty-h">Fonte</span><div class="nf-vis sty-seg no-i18n" role="radiogroup" aria-label="Fonte" id="sty-fonts"></div></div>
+          <div class="sty-row sty-sl">
+            <label><span>Tamanho da legenda</span><input type="range" name="sty_size" min="56" max="128" step="4" value="96"></label>
+            <label><span>Grossura do contorno</span><input type="range" name="sty_stw" min="0" max="24" step="2" value="16"></label>
+            <label class="sty-chk"><input type="checkbox" name="sty_up" checked><span>Legenda em maiúsculas</span></label>
+          </div>
+          <div class="sty-two">
+          <div class="sty-row"><span class="sty-h">Etiquetas</span><div class="nf-vis sty-seg" role="radiogroup" aria-label="Etiquetas">
+            <label><input type="radio" name="sty_r" value="pílula" checked><span>Pílula</span></label>
+            <label><input type="radio" name="sty_r" value="arredondado"><span>Arredondado</span></label>
+            <label><input type="radio" name="sty_r" value="reto"><span>Reto</span></label>
+          </div></div>
+          <div class="sty-row"><span class="sty-h">Movimento</span><div class="nf-vis sty-seg" role="radiogroup" aria-label="Movimento">
+            <label><input type="radio" name="sty_mv" value="calmo"><span>Calmo</span></label>
+            <label><input type="radio" name="sty_mv" value="rápido"><span>Rápido</span></label>
+            <label><input type="radio" name="sty_mv" value="saltado" checked><span>Saltado</span></label>
+          </div></div>
+          </div>
+          <p class="sty-warn" role="status"></p>
+          <button type="button" class="small" id="sty-rand">Surpreenda-me</button>
+        </div>
+        <!-- the same numbers as the example engine's scene.html (1080x1920), drawn at 1/4 -->
+        <div class="sty-prev no-i18n" aria-hidden="true"><div class="sty-frame"><div class="sty-ball"></div><span class="sty-lab"></span><div class="sty-cap"></div></div></div>
+      </div>
+    </details>
+    <p class="nf-help">Preencha as referências, a descrição, o Meu estilo, ou mais de um. Downloads grandes ou gastos de créditos, o Claude pergunta antes. Sem ideia? <button type="button" class="link" id="newch-example" title="Instala o canal de exemplo: fatos narrados com a voz grátis do Windows e legendas, só com ffmpeg">Comece por um canal de exemplo.</button></p>
     <p class="nf-err" role="alert"></p>
     <div class="nf-acts"><button type="button" class="link" id="newch-import" style="margin-right:auto" title="Instala um pacote de engine (.zip ou .ssengine) como canal">Importar um canal pronto…</button><input type="file" id="newch-file" accept=".zip,.ssengine" hidden><button type="button" class="ghost" id="newch-cancel">Cancelar</button><button type="submit" class="primary" id="newch-ok">Criar canal</button></div>
   </form>
