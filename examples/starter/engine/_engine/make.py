@@ -2,7 +2,7 @@
 
   python _engine/make.py <stage> <episode folder>      (run from the channel root)
 
-Stages, in order: voices (list the voices), setup-piper (optional better voice), voice, stills, test, final, deliver, clean.
+Stages, in order: voices (list the voices), setup-kokoro / setup-piper (optional better voices), voice, stills, test, final, deliver, clean.
 Also: frame <episode> <seconds>.
 
 The script is <episode>/script_v*.md (the newest one) with three sections:
@@ -21,8 +21,9 @@ Outputs follow the Video Studio layout: out/vo.wav, out/stills/*.png, out/test_v
 entrega/<episode>.mp4 + ENTREGA.txt, and out/timeline.json (beats, words, shots, stills) for the app's Review timeline.
 Every test/final video also gets a sidecar out/<same name>.json: that render's timeline plus "script", "stills" and "checks".
 The voice is Windows' own speech (SAPI): free, offline, exact word times. Set SS_VOICE to a name from `voices` and SS_RATE (-10..10).
-Better voice: `setup-piper` installs Piper and a model into _engine/voices/; it is then used automatically (SS_TTS=sapi forces
-SAPI, SS_TTS=piper forces Piper). With Piper, SS_VOICE may name a model file stem.
+Better voices: `setup-kokoro` installs Kokoro (the most natural, English) and `setup-piper` installs Piper, both into _engine/voices/.
+With no SS_TTS the voice is Kokoro if set up, else Piper if it has a model, else SAPI; SS_TTS=kokoro, piper or sapi forces one.
+With Kokoro, SS_VOICE names a Kokoro voice (am_michael, the default, af_heart...); with Piper, a model file stem.
 Needs: ffmpeg, Microsoft Edge, and `pip install playwright` (it drives the Edge already on Windows; no browser download).
 """
 import array, functools, glob, http.server, json, os, re, shutil, subprocess, sys, threading, urllib.request, wave
@@ -35,6 +36,9 @@ BLOCKED = [(0, 0, W, 240), (0, 1540, W, H - 1540), (0, 240, 60, 1300), (960, 240
 CAP_WORD, CAP_LINE = 12, 26  # caption check: longest word that fits the safe width, longest caption chunk (characters)
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 VOICES = os.path.join(HERE, "voices")  # Piper models (.onnx + .onnx.json)
+KOKORO = os.path.join(VOICES, "kokoro")  # Kokoro model + voices (a subfolder, so piper_model never picks it)
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_FILES = ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")
 UA = {"User-Agent": "ShortsStudio-starter3d/1.0"}
 PRESETS = {"globe", "orbit", "objects", "title"}
 
@@ -94,6 +98,44 @@ def piper(jobs, model):
         j["ev"] = []
 
 
+def kokoro_ready():
+    if not all(os.path.isfile(os.path.join(KOKORO, f)) for f in KOKORO_FILES): return False
+    try: import kokoro_onnx; return True
+    except ImportError: return False
+
+
+def tts_choice(want, kokoro_ok, model, platform):
+    """"sapi", "piper" or "kokoro": SS_TTS when set, else Kokoro, Piper, SAPI (off Windows "piper", which installs itself)."""
+    if want == "sapi" and platform != "win32": return "piper"  # SAPI is Windows only
+    if want == "kokoro" and not kokoro_ok: sys.exit("Kokoro is not set up: run  python _engine/make.py setup-kokoro")
+    if want in ("sapi", "piper", "kokoro"): return want
+    return "kokoro" if kokoro_ok else "piper" if model or platform != "win32" else "sapi"
+
+
+def kokoro_voice(name, available):
+    if name in available: return name
+    if name: print(f"no Kokoro voice {name!r} (see  python _engine/make.py voices): using am_michael")
+    return "am_michael"
+
+
+def kokoro_speed(rate):
+    """SS_RATE (-10..10, as for SAPI) as a Kokoro speed: 5% a step, 0.5..1.5."""
+    return 1.0 if rate is None else round(min(max(1 + int(rate) * 0.05, 0.5), 1.5), 2)
+
+
+def kokoro(jobs):
+    """Speak each job with Kokoro, 16-bit mono. Like Piper it has no word events: word times fall back to letter weights."""
+    from kokoro_onnx import Kokoro
+    k = Kokoro(*(os.path.join(KOKORO, f) for f in KOKORO_FILES))
+    name, speed = kokoro_voice(os.environ.get("SS_VOICE"), k.get_voices()), kokoro_speed(os.environ.get("SS_RATE"))
+    for j in jobs:
+        audio, rate = k.create(j["text"], voice=name, speed=speed, lang="en-us")
+        with wave.open(j["wav"], "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes((audio.clip(-1, 1) * 32767).astype("<i2").tobytes())
+        j["ev"] = []
+
+
 def word_starts(text, ev, speech):
     """Start second of every word of text: measured from SAPI events when there are any, else spread by letter count."""
     words = [(m.start(), m.group()) for m in re.finditer(r"\S+", text)]
@@ -144,11 +186,13 @@ def voice(ep):
     os.makedirs(tmp, exist_ok=True)
     jobs = [{"text": t, "wav": os.path.join(tmp, f"{i + 1:02}.wav")} for i, t in enumerate(beats)]
     want = os.environ.get("SS_TTS", "")
-    model = None if want == "sapi" else piper_model()
-    if not model and sys.platform != "win32":  # SAPI is Windows only: macOS and Linux speak with Piper, installed on first use
+    model = None if want in ("sapi", "kokoro") else piper_model()
+    tts = tts_choice(want, kokoro_ready() if want in ("", "kokoro") else False, model, sys.platform)
+    if tts == "piper" and not model and sys.platform != "win32":  # SAPI is Windows only: macOS and Linux speak with Piper, installed on first use
         setup_piper(); model = piper_model()
-    if want == "piper" and not model: sys.exit("no Piper model in _engine/voices: run  python _engine/make.py setup-piper")
-    if model: piper(jobs, model)
+    if tts == "piper" and not model: sys.exit("no Piper model in _engine/voices: run  python _engine/make.py setup-piper")
+    if tts == "kokoro": kokoro(jobs)
+    elif tts == "piper": piper(jobs, model)
     else: sapi(jobs)
     tl, t, frames, params = {"beats": [], "words": [], "shots": [], "sfx": [], "beds": []}, 0.0, [], None
     for i, (text, j) in enumerate(zip(beats, jobs)):
@@ -290,6 +334,17 @@ def setup_piper(name="en_US-lessac-medium"):
     print("piper voice ready:", name)
 
 
+def setup_kokoro():
+    """pip install kokoro-onnx and download its model (int8) and voices into _engine/voices/kokoro/ (about 120 MB)."""
+    subprocess.run([sys.executable, "-m", "pip", "install", "kokoro-onnx"], check=True)
+    os.makedirs(KOKORO, exist_ok=True)
+    for f in KOKORO_FILES:
+        dst = os.path.join(KOKORO, f)
+        if os.path.isfile(dst) and os.path.getsize(dst) > 1000000: continue
+        open(dst + ".part", "wb").write(get(KOKORO_URL + f)); os.replace(dst + ".part", dst)  # never a half file under the real name
+    print("kokoro ready: voice am_michael (SS_VOICE picks another, see  python _engine/make.py voices)")
+
+
 def next_name(folder, stem):
     n = 1 + max([int(m.group(1)) for f in glob.glob(os.path.join(folder, stem + "_v*.mp4")) if (m := re.search(r"_v(\d+)\.mp4$", f))] + [0])
     return os.path.join(folder, f"{stem}_v{n}.mp4")
@@ -345,8 +400,13 @@ def main():
         ps = ("Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | "
               "ForEach-Object { $_.VoiceInfo.Name + ' (' + $_.VoiceInfo.Culture + ')' }")
         if sys.platform == "win32": subprocess.run(["powershell", "-NoProfile", "-Command", ps])
+        if kokoro_ready():
+            from kokoro_onnx import Kokoro
+            print("Kokoro voices:", ", ".join(Kokoro(*(os.path.join(KOKORO, f) for f in KOKORO_FILES)).get_voices()))
+        else: print("Kokoro voices: none (run setup-kokoro)")
         return print("Piper models:", ", ".join(os.path.basename(m)[:-5] for m in glob.glob(os.path.join(VOICES, "*.onnx"))) or "none (run setup-piper)")
     if stage == "setup-piper": return setup_piper(*sys.argv[2:3])
+    if stage == "setup-kokoro": return setup_kokoro()
     if stage == "frame":
         try: t = float(sys.argv[3])
         except (IndexError, ValueError): sys.exit("usage: make.py frame <episode> <seconds>")

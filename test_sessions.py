@@ -6,6 +6,7 @@ import config, sessions, providers, connectors
 T = tempfile.mkdtemp(prefix="ss_sess_")
 config.LOGS = os.path.join(T, "logs"); os.makedirs(config.LOGS)
 sessions.EPCONV, sessions.LIMITS = os.path.join(config.LOGS, "episodes.json"), os.path.join(config.LOGS, "limits.json")
+sessions.AGENTS = os.path.join(config.LOGS, "agents.json")
 sessions.PROJECTS = os.path.join(T, "projects")  # never ~/.claude
 config.PREFS = os.path.join(T, "prefs.json")
 

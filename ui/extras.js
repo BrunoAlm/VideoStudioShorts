@@ -483,6 +483,7 @@ const TOOL_L = {  // name, what it does, button, official page
   claude: ['Claude Code', 'O app conversa com o Claude por ele: roteiro, voz, render, tudo.', 'Instalar', 'https://docs.anthropic.com/en/docs/claude-code/setup'],
   login: ['Login no Claude', 'Sua conta do Claude (assinatura Pro ou Max) neste PC.', 'Entrar', ''],
   ffmpeg: ['FFmpeg', 'Corta, junta e mostra os vídeos e as miniaturas.', 'Instalar', 'https://www.gyan.dev/ffmpeg/builds/'],
+  codex: ['ChatGPT (Codex)', 'O Codex da sua conta ChatGPT conversa no lugar do Claude nos canais e episódios que o usam.', '', 'https://developers.openai.com/codex/cli'],
   ytdlp: ['yt-dlp (opcional)', 'Baixa vídeos de referência quando você cola um link no chat.', 'Instalar', 'https://github.com/yt-dlp/yt-dlp#installation'],
 };
 let SETUP = null, setupPoll = 0;

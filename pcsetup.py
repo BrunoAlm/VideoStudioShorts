@@ -1,6 +1,6 @@
 """The Setup page: what this PC needs (programs, login, keys) and the button that installs each missing piece.
 """
-import config, channels, sessions, system
+import config, channels, sessions, system, codex, providers
 import json, os, shutil, subprocess, threading, time
 
 
@@ -39,6 +39,22 @@ def claude_login():
     return v
 
 
+CODEX = {"at": 0.0, "v": (False, "")}  # `codex login status`, asked at most every 30 s
+
+
+def codex_login():
+    """(logged in, what codex said) of the Codex CLI on this PC."""
+    if time.time() - CODEX["at"] < 30: return CODEX["v"]
+    v = (False, "")
+    if shutil.which("codex"):
+        try:
+            p = subprocess.run([codex.codex_exe(), "login", "status"], capture_output=True, text=True, timeout=20, creationflags=sessions.NOWIN)
+            out = (p.stdout + p.stderr).strip(); v = ("Logged in" in out, out)
+        except (OSError, subprocess.TimeoutExpired): pass
+    CODEX.update(at=time.time(), v=v)
+    return v
+
+
 def run_fix(step):
     """One installer step in the background; the page polls FIXES. "login" only opens Claude's login window."""
     pkg = step[7:] if step.startswith("winget:") else ""
@@ -72,6 +88,8 @@ def setup_state():
              {"id": "login", "ok": login, "fix": "login", "need": True, "who": email},
              {"id": "ffmpeg", "ok": have("ffmpeg", "ffprobe"), "fix": "ffmpeg" if win else "", "need": True, "hint": system.install_hint("ffmpeg")},
              {"id": "ytdlp", "ok": have("yt-dlp"), "fix": "ytdlp" if win else "", "need": False, "hint": system.install_hint("yt-dlp")}]
+    if any(providers.runtime(c["id"]) == "codex" for c in config.CHANNELS) or any(a.get("runtime") == "codex" for a in sessions.agents_all().values() if isinstance(a, dict)):
+        tools.append({"id": "codex", "ok": have("codex") and codex_login()[0], "fix": "", "need": True, "hint": "npm i -g @openai/codex && codex login"})
     saved, chans = config.load_keys(), []
     for c in config.CHANNELS:
         n = channels.needs_of(c) if os.path.isdir(c["cwd"]) else None

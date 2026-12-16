@@ -56,7 +56,7 @@ def get_prefs(h, q): return config.load_prefs()
 
 @route(GET, "/api/setup")
 def get_setup(h, q):
-    if "fresh=1" in h.path: pcsetup.AUTH["at"] = 0
+    if "fresh=1" in h.path: pcsetup.AUTH["at"] = pcsetup.CODEX["at"] = 0
     return pcsetup.setup_state()
 
 
@@ -619,7 +619,28 @@ def s_stop_agent(body, s): s.stop_agent(body["id"])
 
 
 @route(SESSION, "/api/model")
-def s_model(body, s): s.set_model(body["model"])
+def s_model(body, s):
+    """A codex: model in a Claude chat, or the reverse, switches the agent: a new conversation, histories never mix."""
+    import codex  # codex imports sessions
+    m = body["model"]
+    to = codex.Codex if str(m).startswith("codex:") else sessions.Claude
+    if to is codex.Codex and sessions.claude_only(s.ch, s.ep):
+        return {"error": config.L("Esta conversa é só com o Claude.", "This conversation is Claude only.", "Esta conversación es solo con Claude.")}, 400
+    if isinstance(s, codex.Codex) == (to is codex.Codex): return s.set_model(m)
+    with sessions.CONVS:
+        s.reset()
+        n = to(s.ch, s.ep, m, s.effort)
+        n.new_at = s.new_at
+        if sessions.convs.get(s.key) is s: sessions.convs[s.key] = n
+        sessions.agent_set(s.key, "codex" if to is codex.Codex else "claude", m[6:] if to is codex.Codex else m)
+        e = sessions.epconv()
+        if e.pop(s.key, None) is not None:
+            with open(sessions.EPCONV, "w", encoding="utf-8") as f: json.dump(e, f, indent=1)
+    who = "ChatGPT (Codex)" if to is codex.Codex else "Claude"
+    n.emit(ev="text", agent=None, text=config.L(f"Conversa nova com {who}: os históricos de Claude e ChatGPT não se misturam.",
+                                                f"New conversation with {who}: Claude and ChatGPT histories don't mix.",
+                                                f"Conversación nueva con {who}: los historiales de Claude y ChatGPT no se mezclan."))
+    n.emit(ev="model", model=n.model)
 
 
 @route(SESSION, "/api/effort")

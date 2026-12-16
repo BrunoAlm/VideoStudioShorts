@@ -22,6 +22,9 @@ PROVIDERS = {
                 "models": ["openai/gpt-5.5"], "prefix": "openai/"},
     "gemini": {"label": "Gemini", "base_url": "https://openrouter.ai/api", "key": "OPENROUTER_API_KEY", "experimental": True,
                "models": ["google/gemini-3.1-pro-preview"], "prefix": "google/"},
+    # the Codex CLI (own ChatGPT login, no key, no Anthropic route): a different runtime, not a route for Claude Code
+    "codex": {"label": "ChatGPT (Codex)", "runtime": "codex", "base_url": "", "key": "", "experimental": True,
+              "models": ["default"], "free": True},
 }
 KEYS = {p["key"] for p in PROVIDERS.values() if p["key"]}
 MODEL_ID = re.compile(r"[\w.\-/:\[\]]{1,100}")
@@ -51,6 +54,11 @@ def model(ch_id):
     return None if get(ch_id) == "claude" else _load()[ch_id].get("model") or PROVIDERS[get(ch_id)]["models"][0]
 
 
+def runtime(ch_id):
+    """Which agent CLI runs the channel's chats: "claude" or "codex"."""
+    return PROVIDERS[get(ch_id)].get("runtime", "claude")
+
+
 def set(ch_id, provider, model=None):
     if provider not in PROVIDERS: raise ValueError("unknown provider")
     P = PROVIDERS[provider]
@@ -67,12 +75,14 @@ def set(ch_id, provider, model=None):
     return {"provider": provider, "model": model, "experimental": P["experimental"]}
 
 
-def env(ch_id, base):
-    """A copy of base for one session. Provider keys are dropped from every session (a key only reaches its own
-    provider, as the auth token). A claude channel keeps the user's own routing (a company proxy), unless it points at
-    one of the providers here: then the Claude login would go to DeepSeek or OpenRouter, so it is dropped."""
+def env(ch_id, base, rt=None):
+    """A copy of base for one session of runtime rt (default: the channel's). Provider keys are dropped from every
+    session (a key only reaches its own provider, as the auth token). A claude channel keeps the user's own routing (a company proxy), unless it points at
+    one of the providers here: then the Claude login would go to DeepSeek or OpenRouter, so it is dropped.
+    A Codex session has its own ChatGPT login: no key, no Anthropic route or model slots, whatever the channel's provider."""
     e = {k: v for k, v in base.items() if k not in KEYS}
-    p = get(ch_id)
+    if (rt or runtime(ch_id)) == "codex": return {k: v for k, v in e.items() if not k.startswith("ANTHROPIC_") and k not in SLOTS}
+    p = get(ch_id) if runtime(ch_id) == "claude" else "claude"  # a Claude chat on a codex channel: the user's own Claude
     if p == "claude":
         ours = {P["base_url"].rstrip("/") for P in PROVIDERS.values() if P.get("base_url")}
         return {k: v for k, v in e.items() if k not in ROUTE} if (e.get("ANTHROPIC_BASE_URL") or "").rstrip("/") in ours else e

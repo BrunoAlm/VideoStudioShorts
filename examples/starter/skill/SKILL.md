@@ -53,10 +53,15 @@ Stop at every **gate** and wait for the user's OK in the chat. When they approve
    - Put a number or a short word on a `label` (under 14 characters); the captions already carry the sentence.
    - Neighbouring beats change preset or camera, so each cut reads as a new picture.
    A change after the user's notes goes into the next version (`script_v2.md`); never overwrite an approved script.
-3. **Voice.** `python _engine/make.py voice <slug>`. Write the script in the language of the voice:
-   `python _engine/make.py voices` lists them; set `SS_VOICE` to one name (and `SS_RATE`, -10..10, default 1) before the command.
-   Windows speech is the free default on Windows; on macOS and Linux the first run installs Piper by itself. For a more natural voice offer Piper once: `python _engine/make.py setup-piper`
-   (installs `piper-tts` and one English voice, about 60 MB); it is then used automatically (`SS_TTS=sapi` goes back).
+3. **Voice.** `python _engine/make.py voice <slug>`. Write the script in the language of the voice.
+   Kokoro is the recommended voice for English (free, offline, natural): if `python _engine/make.py voices` says
+   "Kokoro voices: none", run `python _engine/make.py setup-kokoro` once (installs `kokoro-onnx` and downloads about 120 MB).
+   It is then the default, with the voice `am_michael`, but it speaks English only: for a script in another language
+   put `SS_TTS=sapi` (a Windows voice of that language) or `SS_TTS=piper` (a Piper voice of it) before the command. Set `SS_VOICE` to another name from `voices`
+   (`af_heart`, `bf_emma`...) and `SS_RATE` (-10..10, 5% a step) before the command to change it.
+   Without Kokoro: Piper if set up (`python _engine/make.py setup-piper`, one English voice, about 60 MB), else Windows speech
+   on Windows (`SS_VOICE` = a Windows voice name from `voices`); on macOS and Linux the first run installs Piper by itself.
+   `SS_TTS=kokoro`, `piper` or `sapi` forces one.
 4. **Stills.** `python _engine/make.py stills <slug>` writes one frame per beat in `out/stills/`, with the
    blocked parts of the YouTube Shorts screen shaded. Look at every still: the subject and labels in the clear area,
    nothing cut by the frame edge, the subject lit and readable. Fix `scenes.json` (camera, `view`, `pos`, `size`) and run it again.

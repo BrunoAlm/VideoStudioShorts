@@ -28,15 +28,21 @@ The example channel of Video Studio: narrated explainer Shorts with real-time 3D
   Beats change with a short whip (blur and slide).
 - **Voice:** on Windows, Windows speech (SAPI), free and offline, with exact word times. More voices: Windows Settings > Time & language > Speech.
   On macOS and Linux the first `voice` run installs Piper (below) and uses it.
-  Better voice (optional): `python _engine/make.py setup-piper [voice]` installs Piper (`pip install piper-tts`) and downloads a model
-  (default `en_US-lessac-medium`, about 60 MB) into `_engine/voices/`. It is then used automatically. `SS_TTS=sapi` forces Windows speech,
-  `SS_TTS=piper` forces Piper. Piper has no word events, so its caption timing is estimated. `python _engine/make.py voices` lists both kinds.
+  Best voice for English (recommended): `python _engine/make.py setup-kokoro` installs Kokoro (`pip install kokoro-onnx`) and downloads
+  its model (`kokoro-v1.0.int8.onnx` and `voices-v1.0.bin`, about 120 MB, from the kokoro-onnx `model-files-v1.0` release) into
+  `_engine/voices/kokoro/`. Free, offline, natural. It is then the default, before Piper and SAPI, but it speaks English only:
+  for a script in another language set `SS_TTS=sapi` (a Windows voice of that language) or `SS_TTS=piper` (a Piper voice of it). Voice `am_michael` by default;
+  `SS_VOICE` picks another (`af_heart`, `bf_emma`...). `SS_RATE` (-10..10) speeds it up or down 5% a step. Caption timing is estimated.
+  Other voice (optional): `python _engine/make.py setup-piper [voice]` installs Piper (`pip install piper-tts`) and downloads a model
+  (default `en_US-lessac-medium`, about 60 MB) into `_engine/voices/`. It is used when Kokoro is not set up. `SS_TTS=sapi` forces Windows speech,
+  `SS_TTS=piper` forces Piper, `SS_TTS=kokoro` forces Kokoro. Piper has no word events, so its caption timing is estimated.
+  `python _engine/make.py voices` lists all three kinds.
 - **No music or sound effects** in this engine.
 - **Needs:** ffmpeg and ffprobe on PATH and `pip install playwright` (the Video Studio setup installs it). On Windows it drives the
   Edge already there (no browser download) and speaks with PowerShell; on macOS and Linux it uses Playwright's Chromium
   (`install.sh` downloads it) and Piper.
 
-Environment variables, all optional: `SS_VOICE`, `SS_RATE` (-10..10), `SS_TTS` (`sapi` or `piper`).
+Environment variables, all optional: `SS_VOICE`, `SS_RATE` (-10..10), `SS_TTS` (`kokoro`, `piper` or `sapi`).
 
 Install it from the app: **+** in the sidebar, then **Example channel**.
 Or zip this folder and use **Import engine…**.

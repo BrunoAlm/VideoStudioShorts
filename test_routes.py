@@ -15,6 +15,7 @@ import app, config, system, episodes, channels, automation, sessions, routes, pc
 T = tempfile.mkdtemp(prefix="ss_routes_")
 config.LOGS = os.path.join(T, "logs"); os.makedirs(config.LOGS)
 episodes.LAYOUT, automation.QUEUE, automation.MODES_FILE, sessions.LIMITS, sessions.EPCONV = (os.path.join(config.LOGS, f + ".json") for f in ("layout", "queue", "modes", "limits", "episodes"))
+sessions.AGENTS = os.path.join(config.LOGS, "agents.json")
 config.PREFS, config.KEYS, config.CHJSON = (os.path.join(T, n) for n in ("prefs.json", "keys.json", "channels.json"))
 config.VIDEOS, config.SKILLS, channels.EXPORTS, config.ENTREGAS = (os.path.join(T, n) for n in ("videos", "skills", "exports", "deliveries"))
 youtube.FILE = os.path.join(T, "youtube.json")  # no YouTube login: nothing here reaches Google

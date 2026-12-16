@@ -39,4 +39,11 @@ assert "Fable" in json.dumps(st) and not os.path.exists(os.path.join(config.LOGS
 
 providers.set("a", "claude")
 assert providers.get("a") == "claude" and "a" not in providers.state()["channels"]
+providers.set("c1", "codex")
+assert providers.get("c1") == "codex" and providers.runtime("c1") == "codex" and providers.model("c1") == "default"
+assert providers.runtime("nunca_visto") == "claude"
+e = providers.env("c1", {"PATH": "x", "OPENROUTER_API_KEY": "k", "ANTHROPIC_BASE_URL": "u"})
+assert e == {"PATH": "x"}  # nenhuma chave nem rota Anthropic vaza para o codex
+providers.set("c1", "codex", "gpt-5.5")  # free: qualquer id
+assert providers.model("c1") == "gpt-5.5"
 print("PROVIDERS_OK")

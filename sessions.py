@@ -74,6 +74,7 @@ def task_output(sid, task, size=24000):
 PROJECTS = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 LIMITS = os.path.join(config.LOGS, "limits.json")
 EPCONV = os.path.join(config.LOGS, "episodes.json")  # "channel:slug" -> the app's own session for that episode
+AGENTS = os.path.join(config.LOGS, "agents.json")  # "channel:slug" -> {"runtime", "model"}: the agent picked for that episode
 _counts = {}
 
 
@@ -98,6 +99,31 @@ def epconv():
     try:
         with open(EPCONV, encoding="utf-8") as f: return json.load(f)
     except (OSError, ValueError): return {}
+
+
+def _agents():
+    try:
+        with open(AGENTS, encoding="utf-8") as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def _agents_write(m):
+    with open(AGENTS + ".tmp", "w", encoding="utf-8") as f: json.dump(m, f, indent=1)
+    os.replace(AGENTS + ".tmp", AGENTS)
+
+
+def agent_get(key):
+    """The agent picked for this conversation ("channel:slug"), or None: then the channel's provider decides."""
+    return _agents().get(key)
+
+
+def agents_all():
+    """Every saved episode agent: "channel:slug" -> {"runtime", "model"}."""
+    return _agents()
+
+
+def agent_set(key, runtime, model):
+    with CONVS: m = _agents(); m[key] = {"runtime": runtime, "model": model}; _agents_write(m)
 
 
 def load_limits():
@@ -172,6 +198,21 @@ def history(sid, keep=30):
     return cwd, msgs[-keep:]
 
 
+def record_agent(s, runtime, model):
+    """episode.json "agent": which CLI and model last worked on the episode. Runs in a reader thread, so it never raises,
+    never creates the file and never touches one that does not parse (an agent mid-edit); written only when it changes."""
+    if not s.ep or s.ep.startswith("_"): return
+    try:
+        path = os.path.join(next(f for e, f, _ in episodes.scan(s.ch) if e == s.ep), "episode.json")
+        with open(path, encoding="utf-8") as f: ep = json.load(f)
+        a = {"runtime": runtime, "model": model}
+        if not isinstance(ep, dict) or ep.get("agent") == a: return
+        ep["agent"] = a
+        with open(path + ".tmp", "w", encoding="utf-8") as f: json.dump(ep, f, ensure_ascii=False, indent=2)
+        os.replace(path + ".tmp", path)
+    except Exception: pass  # no folder, no file, bad JSON, locked file
+
+
 # ---------- one Claude Code session per episode ----------
 def claude_exe():
     """The real claude.exe: the npm claude.cmd shim goes through cmd.exe, which flashes a console
@@ -185,6 +226,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 NOWIN = system.NOWIN
 class Claude:
     """Headless Claude Code. Restarts with --resume when the process ends."""
+    RUNTIME = "claude"
     def __init__(self, ch, ep=None, model="opus", effort="high"):
         self.ch, self.cwd, self.model, self.effort = ch, ch["cwd"], model, effort
         self.proc, self.session_id, self.wlock, self.n = None, None, threading.Lock(), 0
@@ -292,14 +334,15 @@ class Claude:
     def _start(self):
         """Launch claude for this channel's provider and connectors; returns the text to put before the first message."""
         cid = self.ch["id"]
-        env = providers.env(cid, os.environ)  # first: a missing key raises before anything changes
+        env = providers.env(cid, os.environ, self.RUNTIME)  # first: a missing key raises before anything changes
         extra, pre = self._resume_plan()
         mcp = connectors.config_file(cid)
         self.provider, self.fork = providers.get(cid), False
+        own = providers.runtime(cid) == self.RUNTIME  # a Claude chat on a codex channel: not the channel's codex model
         cmd = [claude_exe(), "-p", "--verbose", "--include-partial-messages",
                "--input-format", "stream-json", "--output-format", "stream-json",
                "--permission-prompt-tool", "stdio", "--forward-subagent-text",
-               "--model", providers.model(cid) or self.model, "--effort", self.effort, "--append-system-prompt", self._prompt()]
+               "--model", (providers.model(cid) if own else None) or self.model, "--effort", self.effort, "--append-system-prompt", self._prompt()]
         cmd += (["--mcp-config", mcp] if mcp else []) + extra
         self.base = None if self.session_id else (0, 0, 0)  # a resumed process reports the old conversation's totals too
         os.makedirs(config.LOGS, exist_ok=True)
@@ -314,6 +357,7 @@ class Claude:
 
     def _prov(self):
         p = getattr(self, "provider", None) or providers.get(self.ch["id"])
+        if providers.PROVIDERS[p].get("runtime", "claude") != self.RUNTIME: p = self.RUNTIME  # this chat's agent, not the channel's
         return {"provider": p, "experimental": providers.PROVIDERS[p]["experimental"]}
 
     def alive(self): return self.proc and self.proc.poll() is None
@@ -445,6 +489,8 @@ class Claude:
             self.ep, self.new_at = slug, None
             convs[self.key] = convs.pop(old)
             bus.rekey(old, self.key)
+            m = _agents()
+            if old in m: m[self.key] = m.pop(old); _agents_write(m)
             self._remember()
             self.emit(ev="episode", slug=slug, old=old)
 
@@ -469,12 +515,17 @@ class Claude:
     def restore(self):
         """On first open: the app's own conversation for this episode, else a copy of the outside one that made it.
         The new episode's is saved as "<channel>:new" until it makes its folder."""
-        saved = epconv().get(self.key)
+        saved = self._saved()
         if not self.ep:
             if saved and self.attach(saved[0], fork=False): self.new_at = saved[1]
             return
         found = saved or episode_conv(self.ch, self.ep)
         if found and self.attach(found, fork=not saved): self._remember()
+
+    def _saved(self):
+        """This conversation's saved session id, unless another runtime made it: a Claude id is no Codex thread."""
+        a = agent_get(self.key)
+        return None if a and a.get("runtime") != self.RUNTIME else epconv().get(self.key)
 
     def _remember(self):
         if not self.session_id or self.fork: return
@@ -485,6 +536,10 @@ class Claude:
         elif self.new_at: m[new] = [self.session_id, self.new_at]
         else: return
         with open(EPCONV, "w", encoding="utf-8") as f: json.dump(m, f, indent=1)
+        # the id is this runtime's: pin it, so a later change of the channel's provider never resumes it in the other CLI.
+        # No model: the chat keeps picking it as before (the last chat's, or the channel's)
+        with CONVS:
+            if agent_get(self.key) is None: agent_set(self.key, self.RUNTIME, None)
 
     def _read(self, proc):
         raw = open(os.path.join(config.LOGS, "claude.jsonl"), "a", encoding="utf-8")
@@ -579,11 +634,17 @@ class Claude:
                 self.running = False
                 self.emit(ev="status", state="idle")
                 self._adopt()
+                record_agent(self, "claude", self.model)
         if proc is self.proc: self.emit(ev="status", state="stopped")
 
 
 convs = {}                  # "channel:slug" or "channel:new" -> Claude, made on first use
 CONVS = threading.RLock()   # one conversation made or switched at a time
+
+
+def claude_only(c, ep):
+    """Analyses, Ideas, the style and brand chats and every chat of a brand: Claude only, whatever the channel's provider."""
+    return (ep or "").startswith("_") or c.get("kind") == "brand"
 
 
 def conv(ch, ep):
@@ -596,9 +657,15 @@ def conv(ch, ep):
         k = f"{ch}:{ep}"
         if k not in convs and f"{ch}:new" in convs: convs[f"{ch}:new"]._adopt()  # opened from the grid: the new episode's chat if it made this folder
         if k not in convs:
-            prev = next((s for s in reversed(convs.values()) if s.ch is c), None)  # same model and effort as the last one
-            convs[k] = s = Claude(c, None if ep == "new" else ep, *((prev.model, prev.effort) if prev else ()))
+            import codex  # codex imports sessions
+            a = agent_get(k)
+            cls = Claude if claude_only(c, ep) else codex.Codex if (a["runtime"] if a else providers.runtime(ch)) == "codex" else Claude
+            prev = next((s for s in reversed(convs.values()) if s.ch is c and type(s) is cls), None)  # same model and effort as the last one
+            m = [prev.model, prev.effort] if prev else []
+            if a and a.get("model") and a.get("runtime") == cls.RUNTIME: m[:1] = [("codex:" if cls is not Claude else "") + a["model"]]  # the episode's own model wins
+            convs[k] = s = cls(c, None if ep == "new" else ep, *m)
             s.restore()
+            s.emit(ev="model", model=s.model)  # the select shows it, also after a reload
         return convs[k]
 
 

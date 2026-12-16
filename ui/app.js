@@ -10,7 +10,16 @@ const mdDoc = s => String(s).split(/\n{2,}/).map(b => b.split('\n').map(l => {
   return h ? `<h${n}>${md(h[2])}</h${n}>` : li ? `<li>${md(li[1])}</li>` : l.trim() ? `<p>${md(l)}</p>` : '';
 }).join('').replace(/(?:<li>.*?<\/li>)+/g, m => `<ul>${m}</ul>`)).join('');
 const money = v => I18N.lang === 'en' ? '$' + Math.max(0, v).toFixed(2) : 'US$ ' + Math.max(0, v).toLocaleString(I18N.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const shortModel = m => (m || '').replace(/^claude-/, '').replace(/-\d.*$/, '');
+const shortModel = m => (m || '').startsWith('codex:') ? m : (m || '').replace(/^claude-/, '').replace(/-\d.*$/, '');
+// the model select's value; a Codex model it does not list (from the channel's provider) gets its own option
+function setModel(m) {
+  const v = shortModel(m) || 'opus', sel = $('#model'), st = cs();
+  // Analyses, Ideas, style/brand chats and brand channels are Claude only: no ChatGPT to pick there
+  sel.querySelector('optgroup').hidden = sel.querySelector('optgroup').disabled = !!st && (st.ch.kind === 'brand' || (st.ep || '')[0] === '_');
+  if (v.startsWith('codex:') && ![...sel.options].some(o => o.value === v)) sel.querySelector('optgroup').append(new Option(v.slice(6), v));
+  sel.value = v;
+  $('#effort').closest('label').hidden = v.startsWith('codex:');  // Codex takes no effort
+}
 const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -239,7 +248,7 @@ addEventListener('keydown', e => {
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('#composer').requestSubmit(); } });
 input.addEventListener('input', () => { const st = cs(); if (st) { st.draft = input.value; store.set('ss.draft.' + st.key, input.value); } });
 $('#stop').onclick = () => { cs().stopped = true; api('/api/interrupt', { }); };
-$('#model').onchange = e => api('/api/model', { model: e.target.value === 'fable' ? 'claude-fable-5-2' : e.target.value });
+$('#model').onchange = e => { $('#effort').closest('label').hidden = e.target.value.startsWith('codex:'); api('/api/model', { model: e.target.value === 'fable' ? 'claude-fable-5-2' : e.target.value }); };
 $('#ch-settings').onclick = () => { $('#chat-menu').hidePopover(); ChannelSettings.open(cur); };
 $('#effort').onchange = e => api('/api/effort', { effort: e.target.value });
 $('#open-conv').onclick = async () => {
@@ -335,9 +344,9 @@ const H = {
   delta(st, e) { if (st.since) { st.draftText += e.text; st.doing = 'Escrevendo'; live(st); } },
   init(st, e) {
     st.booting = false;
-    $('#auth').textContent = e.auth === 'none' ? 'Claude conectado pelo seu plano' : 'Claude conectado (' + e.auth + ')';
+    $('#auth').textContent = e.auth === 'chatgpt' ? 'ChatGPT conectado' : e.auth === 'none' ? 'Claude conectado pelo seu plano' : 'Claude conectado (' + e.auth + ')';
     $('#auth').classList.add('ok');
-    st.nodes.get('claude').model = e.model;
+    if (e.model) st.nodes.get('claude').model = e.model;  // a Codex init carries none
   },
   status(st, e) {
     st.status = e.state;
@@ -350,7 +359,7 @@ const H = {
     addNode(st, e.id, { kind: 'shell', title: e.desc || 'Processo', sub: e.cmd || 'em segundo plano', state: 'running' });
     sideAgents(st);
   },
-  model(st, e) { st.nodes.get('claude').model = e.model; if (isCur(st)) $('#model').value = shortModel(e.model) || 'opus'; },
+  model(st, e) { st.nodes.get('claude').model = e.model; if (isCur(st)) setModel(e.model); },
   user(st, e) { addMsg(st, md(e.text), 'msg user' + (e.hist ? ' hist' : '')); },
   attached(st, e) { addMsg(st, esc(I18N.t(`Conversa aberta de ${e.cwd.split(/[\\/]/).filter(Boolean).pop()}. As mensagens mais claras abaixo são o fim dela.`)), 'sep'); },
   text(st, e) {
@@ -422,7 +431,7 @@ const H = {
     spent(st);
     const at = new Date(e.t * 1000).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
     st.since = 0; endLive(st);
-    addMsg(st, `✻ ${I18N.t(st.stopped ? 'Parado por você depois de' : e.is_error ? 'Parou com erro depois de' : 'Trabalhou por')} ${dur(e.duration_ms || 0)}, ${at}, ${money(turn)}`, 'result');
+    addMsg(st, `✻ ${I18N.t(st.stopped ? 'Parado por você depois de' : e.is_error ? 'Parou com erro depois de' : 'Trabalhou por')} ${dur(e.duration_ms || 0)}, ${at}, ${e.sub === 'chatgpt' ? I18N.t('assinatura ChatGPT') : money(turn)}`, 'result');
     st.stopped = false;
     if (tab !== 'studio' && isCur(st)) refresh();
     if (fresh(e) && st.ep) gateCheck(st, e);
@@ -750,7 +759,7 @@ function showConv() {
   sideAll();
   for (const s of Object.values(S)) s.msgs.hidden = s !== st;
   openEp(st); loadAssets(st);
-  $('#model').value = shortModel(st.nodes.get('claude').model) || 'opus';
+  setModel(st.nodes.get('claude').model);
   $('#effort').value = st.effort || DATA.efforts?.[st.key] || 'high';
   $('#cost').textContent = spentText(st);
   input.value = st.draft;
@@ -1000,7 +1009,7 @@ let page = 'ov';
 // the channel's automation: review = you approve every gate; mixed = only the Roteiro waits for you; auto = Claude approves them all
 const chMode = ch => DATA.channels.find(c => c.id === ch)?.mode?.mode || 'review';
 const youApprove = (ch, gate) => { const m = chMode(ch); return m === 'review' || (m === 'mixed' && gate === 'script'); };
-const gateBy = (es, g) => { const x = es?.gates?.[g]; return x ? (x.by === 'claude' ? 'claude' : 'user') : null; };  // old gates have no "by": you
+const gateBy = (es, g) => { const x = es?.gates?.[g]; return x ? (x.by === 'claude' || x.by === 'codex' ? x.by : 'user') : null; };  // old gates have no "by": you
 const stageOf = id => DATA.stages.find(x => x.id === id);
 const scr = { key: null, file: null, editing: false, msg: '', text: {} };  // the Roteiro page
 
@@ -1330,7 +1339,7 @@ function stepHtml(st, es, F, SS, info) {
   const n = STEPS.indexOf(s) + 1, c = STEPS.find(x => SS[x.id] === 'cur' || SS[x.id] === 'wait');
   const sum = s.id === 'idea' ? null : stepSum(s.id, es, F, info);  // the Ideia page shows the title itself
   const by = state === 'done' && gateBy(es, s.gate), mine = s.gate && es?.next === s.gate && !youApprove(st.ch.id, s.gate);
-  const word = by ? (by === 'claude' ? 'Aprovado pelo Claude' : 'Aprovado por você') : mine ? 'O Claude aprova' : STATE_WORD[state];
+  const word = by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : mine ? 'O Claude aprova' : STATE_WORD[state];
   const head = (acts = '') => `<header class="pg-head"><div><p class="eyebrow">Etapa ${n} de ${STEPS.length}${sum && !sum.faint ? ` · <span${sum.title ? ` title="${esc(sum.title)}"` : ''}>${sumHtml(sum)}</span>` : ''}</p><h2>${s.label} <span class="pg-state ${mine ? 'cur' : state}">${word}</span></h2><p>${s.desc}</p>${state !== 'done' && chMode(st.ch.id) === 'review' ? `<p class="pg-you">${s.you}</p>` : ''}</div><div class="pg-acts">${acts}</div></header>${flowHtml(st, s, es)}`;
   // an empty later step points back to where the episode is now
   const toCur = state === 'todo' && c ? btn('', `data-go="${c.id}"`, `Ver a etapa atual: ${c.label}`) : '';
@@ -1376,7 +1385,7 @@ function stepHtml(st, es, F, SS, info) {
 function flowHtml(st, s, es) {
   const rows = s.stages.map(id => {
     const g = stageOf(id), k = es?.done.includes(id) ? 'done' : es?.next === id ? 'cur' : 'todo', by = k === 'done' && gateBy(es, id);
-    const who = g?.gate && (by ? (by === 'claude' ? 'Aprovado pelo Claude' : 'Aprovado por você') : k === 'cur' ? (youApprove(st.ch.id, id) ? 'Esperando você' : 'O Claude aprova') : '');
+    const who = g?.gate && (by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : k === 'cur' ? (youApprove(st.ch.id, id) ? 'Esperando você' : 'O Claude aprova') : '');
     return g ? `<li class="${k}"><span class="sdot" aria-hidden="true"></span><span class="fl-t"><strong>${esc(g.label)}</strong>${who ? ` <em>${who}</em>` : ''}<span>${esc(g.desc)}</span></span></li>` : '';
   }).join('');
   const n = STEPS[STEPS.indexOf(s) + 1];
