@@ -221,4 +221,20 @@ r = routes.s_model({"model": "codex:default"}, an); assert r[1] == 400 and sessi
 B = dict(C, id="br", kind="brand"); config.CH["br"] = B; providers.set("br", "codex")
 bf = sessions.conv("br", "fox"); assert type(bf) is sessions.Claude and routes.s_model({"model": "codex:gpt-5.5"}, bf)[1] == 400
 providers.set("br", "claude"); providers.set("demo", "claude"); fresh_state()
+# ---- the ChatGPT plan's usage, from Codex's session logs: the newest rate_limits wins, other limit ids are skipped
+codex.SESSIONS = os.path.join(T, "codex_sessions"); assert codex.load_limits() is None
+def rollout(day, name, *lines):
+    d = os.path.join(codex.SESSIONS, "2026", "12", day); os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), "w", encoding="utf-8") as f: f.write("".join(json.dumps(l) + "\n" for l in lines))
+tc = lambda ts, rl: {"timestamp": ts, "type": "event_msg", "payload": {"type": "token_count", "rate_limits": rl}}
+rollout("15", "rollout-2026-12-15T10-00-00-a.jsonl", tc("2026-12-15T10:00:00.000Z", {"primary": {"used_percent": 50.0, "window_minutes": 300, "resets_at": 1}}))
+old = codex.load_limits(); assert old["five_hour"]["utilization"] == .5 and "seven_day" not in old
+rollout("16", "rollout-2026-12-16T16-08-41-b.jsonl", {"timestamp": "2026-12-16T19:09:00.000Z", "type": "session_meta", "payload": {}},
+        tc("2026-12-16T19:09:14.048Z", {"limit_id": "codex", "primary": {"used_percent": 1.0, "window_minutes": 300, "resets_at": 1797466130},
+                                        "secondary": {"used_percent": 2.0, "window_minutes": 10080, "resets_in_seconds": 100}}),
+        tc("2026-12-16T19:10:00.000Z", {"limit_id": "codex_other", "primary": {"used_percent": 99.0, "window_minutes": 300, "resets_at": 5}}),
+        {"timestamp": "2026-12-16T19:11:00.000Z", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": None}})
+L = codex.load_limits(); at = 1797448154.048
+assert L["five_hour"] == {"utilization": .01, "resetsAt": 1797466130.0}, L
+assert L["seven_day"]["utilization"] == .02 and abs(L["seven_day"]["resetsAt"] - (at + 100)) < .01 and abs(L["seen"] - at) < .01
 print("test_codex ok")

@@ -503,28 +503,39 @@ function chime() {
 $('#chime-on').checked = !store.get('ss.mute', false);
 $('#chime-on').onchange = e => { store.set('ss.mute', !e.target.checked); if (e.target.checked) chime(); };
 
-// ---------- plan limits and spend per channel ----------
+// ---------- plan limits (Claude and Codex) and spend per channel ----------
+let LIM = {};  // {claude, codex}: each {five_hour, seven_day, seen} or null
+const PLANS = [['claude', 'Claude'], ['codex', 'Codex']];
 function limits(L) {
   if (!L) return;
+  if ('five_hour' in L || 'seven_day' in L) L = { claude: L };  // a Claude session's own event
+  LIM = { ...LIM, ...L };
   const hm = d => d.toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
   const when = t => { const d = new Date(t * 1000);
     return d - Date.now() > 864e5 ? d.toLocaleDateString(I18N.locale, { weekday: 'short' }).replace('.', '') + ' ' + hm(d) : hm(d); };
-  const pcts = [];
+  const pct = w => w.resetsAt * 1000 < Date.now() ? 0 : Math.round(w.utilization * 100);  // the window reset since it was read
   const row = (name, w) => {
     if (!w) return '';
-    const gone = w.resetsAt * 1000 < Date.now(), pct = gone ? 0 : Math.round(w.utilization * 100);  // the window reset since it was read
-    pcts.push([name, pct]);
-    return `<div class="lim${pct >= 90 ? ' full' : pct >= 70 ? ' warn' : ''}"><div class="row"><strong>${name} ${pct}%</strong><span>${gone ? 'zerou' : 'zera'} ${when(w.resetsAt)}</span></div>
-      <div class="bar"><i style="width:${Math.min(100, pct)}%"></i></div></div>`;
+    const p = pct(w), gone = w.resetsAt * 1000 < Date.now();
+    return `<div class="lim${p >= 90 ? ' full' : p >= 70 ? ' warn' : ''}"><div class="row"><strong>${name} ${p}%</strong><span>${gone ? 'zerou' : 'zera'} ${when(w.resetsAt)}</span></div>
+      <div class="bar"><i style="width:${Math.min(100, p)}%"></i></div></div>`;
   };
-  const age = Math.round((Date.now() / 1000 - L.seen) / 60);
-  $('#limits').innerHTML = row('5 horas', L.five_hour) + row('Semana', L.seven_day) +
-    `<span class="lim-seen">${age < 1 ? 'Atualizado agora' : `Atualizado há ${age} min`}</span>`;
-  $('#limits').dataset.l = JSON.stringify(L);
-  const top = Math.max(0, ...pcts.map(p => p[1]));
-  $('#lim-btn .lim-mini').innerHTML = pcts.length ? `<b>${pcts[0][1]}%</b>` + pcts.map(p => `<i style="--p:${p[1]}%"></i>`).join('') : '';
+  const tips = [], mini = [];
+  $('#limits').innerHTML = PLANS.filter(([k]) => LIM[k]).map(([k, label]) => {
+    const P = LIM[k], age = Math.round((Date.now() / 1000 - P.seen) / 60);
+    const ws = [['5 horas', P.five_hour], ['Semana', P.seven_day]].filter(x => x[1]);
+    if (!ws.length) return '';
+    tips.push(`${label}: ` + ws.map(([n, w]) => `${I18N.t(n)} ${pct(w)}%`).join(', '));
+    mini.push(...ws.map(([, w]) => pct(w)));
+    return `<section class="lim-plan" data-plan="${k}"><p class="lim-name">${label}</p>` + ws.map(([n, w]) => row(n, w)).join('') +
+      `<span class="lim-seen">${age < 1 ? 'Atualizado agora' : `Atualizado há ${age} min`}</span></section>`;
+  }).join('');
+  $('#limits').dataset.l = JSON.stringify(LIM);
+  // the rail shows the fullest 5-hour window of either plan; the popover has the rest
+  const five = PLANS.map(([k]) => LIM[k]?.five_hour).filter(Boolean).map(pct), top = Math.max(0, ...mini);
+  $('#lim-btn .lim-mini').innerHTML = mini.length ? `<b>${Math.max(...(five.length ? five : mini))}%</b><i style="--p:${Math.max(...(five.length ? five : mini))}%"></i>` : '';
   $('#lim-btn').className = 'rail-btn' + (top >= 90 ? ' full' : top >= 70 ? ' warn' : '');
-  $('#lim-btn').title = 'Uso do plano Claude: ' + pcts.map(p => `${I18N.t(p[0])} ${p[1]}%`).join(', ');
+  $('#lim-btn').title = I18N.t('Uso dos planos') + (tips.length ? ' — ' + tips.join(' · ') : '');
 }
 setInterval(async () => { try { limits(await (await fetch('/api/limits')).json()); } catch {} }, 60000);
 const kTok = t => t >= 1e6 ? `${(t / 1e6).toLocaleString(I18N.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mi tokens escritos`

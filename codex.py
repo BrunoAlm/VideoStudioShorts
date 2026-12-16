@@ -1,6 +1,7 @@
 """Codex CLI as a second agent runtime: its `exec --json` events as UI events, the command line and the prompt.
 """
 import glob, json, os, shutil, subprocess, tempfile, threading, time
+from datetime import datetime
 
 NOTICE = ("ChatGPT (Codex) roda sem aprovação por comando: ele pode criar, mudar e apagar arquivos na pasta do canal sem perguntar. As aprovações de roteiro e teste continuam valendo.",
           "ChatGPT (Codex) runs without per-command approval: it can create, change and delete files in the channel folder without asking. Script and test approvals still apply.",
@@ -54,6 +55,38 @@ def argv(sid, model, roots):
          "-c", 'sandbox_mode="workspace-write"', "-c", "sandbox_workspace_write.network_access=true",
          "-c", "sandbox_workspace_write.writable_roots=" + json.dumps(list(roots), ensure_ascii=False)]
     return a + (["-m", model] if model != "default" else []) + ["-"]
+
+
+SESSIONS = os.path.join(os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex"), "sessions")
+
+
+def _window(w, at):
+    """One Codex rate-limit window as the app's {utilization, resetsAt}; older Codex wrote resets_in_seconds."""
+    reset = w.get("resets_at") or (at + w["resets_in_seconds"] if w.get("resets_in_seconds") is not None else None)
+    return {"utilization": float(w["used_percent"]) / 100, "resetsAt": float(reset)} if reset and w.get("used_percent") is not None else None
+
+
+def load_limits(files=8):
+    """The ChatGPT plan's usage as Codex last saw it: the newest rate_limits in its session logs, any Codex run included.
+    Same shape as sessions.load_limits(): five_hour / seven_day by window length, and seen. None when there is none."""
+    for f in sorted(glob.glob(os.path.join(SESSIONS, "*", "*", "*", "rollout-*.jsonl")), reverse=True)[:files]:
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh: lines = fh.readlines()
+        except OSError: continue
+        for line in reversed(lines):
+            if '"rate_limits"' not in line: continue
+            try:
+                m = json.loads(line); rl = (m.get("payload") or {}).get("rate_limits") or {}
+                if rl.get("limit_id") not in (None, "codex"): continue
+                at = datetime.fromisoformat(m["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (ValueError, KeyError, TypeError, AttributeError): continue
+            out = {}
+            for k in ("primary", "secondary"):
+                w = rl.get(k)
+                if isinstance(w, dict) and (v := _window(w, at)):
+                    out["five_hour" if (w.get("window_minutes") or 0) <= 1440 else "seven_day"] = v
+            if out: return out | {"seen": at}
+    return None
 
 
 def adapt(prompt, skill_files):

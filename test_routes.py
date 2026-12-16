@@ -68,7 +68,7 @@ assert "lang" in expect(200, "/api/prefs")
 assert {t["id"] for t in expect(200, "/api/setup?fresh=1")["tools"]} == {"claude", "login", "ffmpeg", "ytdlp"}
 assert isinstance(expect(200, "/api/conversations"), list)
 assert "demo" in expect(200, "/api/status")
-expect(200, "/api/limits")
+assert set(expect(200, "/api/limits")) == {"claude", "codex"}  # both plans, each None until seen
 assert expect(200, "/api/yt") == {"client": False, "channels": {}, "money": []}
 assert expect(200, "/api/yt/uploads") == {}
 assert expect(200, "/api/yt/report?ch=demo")["report"] is None

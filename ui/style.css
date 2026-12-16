@@ -208,6 +208,9 @@ svg.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-wid
 .lim.warn .bar i { background: var(--warn); }
 .lim.full .bar i { background: var(--danger); }
 .lim-seen { color: var(--text-faint); font-size: 12px; }
+.lim-plan { display: flex; flex-direction: column; gap: 8px; }
+.lim-plan + .lim-plan { padding-top: 10px; border-top: 1px solid var(--border); }
+.lim-name { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
 .auth { margin: 10px 0 0; font-size: 12px; color: var(--text-dim); }
 .auth.ok { color: var(--ok); }
 

@@ -445,6 +445,8 @@
 "Uma mensagem na conversa deste episódio: o que refazer e o que está aprovado": "A message in this episode's conversation: what to redo and what is approved",
 "Use um nome curto, só com letras, números e espaços.": "Use a short name, with only letters, numbers and spaces.",
 "Uso do plano": "Plan usage",
+"Uso dos planos": "Plan usage",
+"Uso dos seus planos Claude e Codex, somando todas as sessões, do app ou não. Atualiza a cada minuto.": "Usage of your Claude and Codex plans, summed across all sessions, in the app or not. Updates every minute.",
 "Uso do plano Claude": "Claude plan usage",
 "Uso do plano Claude:": "Claude plan usage:",
 "Uso do plano do Claude: {}": "Claude plan usage: {}",

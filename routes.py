@@ -1,6 +1,6 @@
 """Every HTTP path the UI calls: one function per path, in the GET, POST or SESSION table.
 """
-import config, episodes, analytics, channels, automation, sessions, pcsetup, system
+import config, episodes, analytics, channels, automation, sessions, pcsetup, system, codex
 import editor, youtube
 import brands, project, render, strips
 import hashlib, json, os, queue, re, shutil, subprocess, tempfile, threading, time, webbrowser
@@ -47,7 +47,7 @@ def get_state(h, q):
             "channels": channels.channels_state(),
             "models": {k: s.model for k, s in sessions.convs.items()}, "efforts": {k: s.effort for k, s in sessions.convs.items()},
             "fresh": [c["id"] for c in config.CHANNELS if f"{c['id']}:new" in sessions.epconv() or getattr(sessions.convs.get(f"{c['id']}:new"), "session_id", None)],
-            "limits": sessions.load_limits(), "prefs": config.load_prefs(), "deliveries": os.path.basename(config.ENTREGAS), "root": os.path.basename(config.ROOT)}
+            "limits": plan_limits(), "prefs": config.load_prefs(), "deliveries": os.path.basename(config.ENTREGAS), "root": os.path.basename(config.ROOT)}
 
 
 @route(GET, "/api/prefs")
@@ -68,8 +68,13 @@ def get_conversations(h, q): return sessions.conversations()
 def get_status(h, q): return episodes.statuses()
 
 
+def plan_limits():
+    """Both plans' usage: Claude's from its sessions, ChatGPT's from Codex's session logs."""
+    return {"claude": sessions.load_limits(), "codex": codex.load_limits()}
+
+
 @route(GET, "/api/limits")
-def get_limits(h, q): return sessions.load_limits()
+def get_limits(h, q): return plan_limits()
 
 
 @route(GET, "/api/yt")
