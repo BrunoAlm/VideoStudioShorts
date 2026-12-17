@@ -152,7 +152,10 @@ window.Simple = (() => {
     $('#simple').innerHTML = `<div class="sm-new">
       <form class="sm-form" novalidate>
         <button type="button" class="ghost sm-back" data-act="home">${ic('back')}Vídeos</button>
-        <h1>Novo vídeo</h1>
+        <div class="sm-new-head"><h1>Novo vídeo</h1>
+          <div class="sm-go"><button class="primary large" type="submit">Criar vídeo</button>
+            <span class="sm-hint">O Claude monta o vídeo em alguns minutos. Você acompanha e ajusta depois.</span></div>
+          <p class="sm-err" role="alert"></p></div>
         <div class="sm-cola">
         <label class="sm-field"><span>Sobre o que é o vídeo?</span>
           <textarea name="topic" rows="3" maxlength="5000" required placeholder="Ex.: pão de queijo em dobro todo sábado até as 11h"></textarea></label>
@@ -169,15 +172,12 @@ window.Simple = (() => {
             <label class="sm-pill sm-other"><input type="radio" name="length" value="other"><span>Outra
               <input type="number" name="mins" min="0.1" max="60" step="0.5" value="20" aria-label="Duração em minutos"> min</span></label></div></fieldset>
         </div>
-        <fieldset class="sm-field"><legend>Fotos e vídeos <small>${media.length ? 'Toque para escolher' : 'Envie as fotos que o vídeo vai mostrar'}</small></legend>
-          <div class="sm-media">${mediaGrid(new Set())}</div></fieldset>
         <div class="sm-row sm-switches">
           <label class="sm-switch"><input type="checkbox" name="captions" checked><span>Legendas na tela</span></label>
           <label class="sm-switch"><input type="checkbox" name="voice"><span>Narração com voz</span></label>
-        </div></div>
-        <p class="sm-err" role="alert"></p>
-        <div class="sm-go"><button class="primary large" type="submit">Criar vídeo</button>
-          <span class="sm-hint">O Claude monta o vídeo em alguns minutos. Você acompanha e ajusta depois.</span></div>
+        </div>
+        <fieldset class="sm-field"><legend>Fotos e vídeos <small>${media.length ? 'Toque para escolher' : 'Envie as fotos que o vídeo vai mostrar'}</small></legend>
+          <div class="sm-media">${mediaGrid(new Set())}</div></fieldset></div>
       </form>
       <aside class="sm-preview" aria-label="Prévia do começo do vídeo">
         <div class="sm-phone" style="--b1:${k.colors[0]};--b2:${k.colors[1] || '#1b1510'};--b3:${k.colors[2] || '#fff'}">
