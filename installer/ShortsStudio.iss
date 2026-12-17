@@ -32,7 +32,7 @@ UninstallDisplayIcon={app}\ui\icon.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
-; the app quits by itself before its update runs, and the setup opens it again (Reopen below): no second copy from Windows
+; the app quits before its update copies files (PrepareToInstall) and the setup opens it again (OpenAgain): no second copy from Windows
 RestartApplications=no
 ShowLanguageDialog=auto
 ArchitecturesAllowed=x64compatible
@@ -107,13 +107,13 @@ es.Launch=Abrir Video Studio
 [Files]
 Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; \
   Excludes: ".git\*,.gitignore,check.py,test_*.py,make_icon.py,docs\*,.superpowers\*,.github\*,installer\Output\*,videos\*,deliveries\*,entregas\*,logs\*,.claude\*,__pycache__\*,*.pyc,channels.json,prefs.json,HANDOFF.md,dar_permissoes.py,menos_perguntas.py,modo_auto.py,refinar_perguntas.py,mover_videos.ps1,keys.json,remote.json,youtube.json,instagram.json,exports\*,my_channels.py,research\*,.serena\*,installer\smoke.py"
+; stops the running app and what it started before an update copies files (PrepareToInstall)
+Source: "stopapp.ps1"; Flags: dontcopy
 
 [Run]
 ; Opened through the 64-bit cmd, not by Setup itself: Setup is a 32-bit program, and a 32-bit program reads a shortcut to
 ; "C:\Program Files\Python3xx\pythonw.exe" as "C:\Program Files (x86)\...", which is not there ("ShellExecuteEx failed; code 3").
 Filename: "{sys}\cmd.exe"; Parameters: "/c start """" ""{userprograms}\Video Studio.lnk"""; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent runhidden
-; The app's self-update (updater.py) runs this setup silently with /reopen=yes and quits; this opens it again.
-Filename: "{sys}\cmd.exe"; Parameters: "/c start """" ""{userprograms}\Video Studio.lnk"""; Flags: nowait runhidden; Check: Reopen
 
 [UninstallDelete]
 Type: files; Name: "{userdesktop}\Video Studio.lnk"
@@ -121,9 +121,27 @@ Type: files; Name: "{userprograms}\Video Studio.lnk"
 Type: filesandordirs; Name: "{app}\__pycache__"
 
 [Code]
+// the app's self-update (updater.py) runs this setup silently with /reopen=yes and quits
 function Reopen: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:reopen|no}') = 'yes');
+end;
+
+// an update: the old app and everything it started (Claude and Codex sessions, ffmpeg) end before the files are copied
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Code: Integer;
+begin
+  Result := '';
+  if not Reopen then exit;
+  ExtractTemporaryFile('stopapp.ps1');
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\stopapp.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// opened again only after every step below, through the 64-bit cmd (see [Run]): never while it still installs
+procedure OpenAgain;
+var Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\cmd.exe'), '/c start "" "' + ExpandConstant('{userprograms}\Video Studio.lnk') + '"', '', SW_HIDE, ewNoWait, Code);
 end;
 
 var
@@ -245,4 +263,5 @@ begin
   WizardForm.ProgressGauge.Style := npbstNormal;
   if Failed <> '' then
     MsgBox(FmtMessage(CustomMessage('Failed'), [Failed, ExpandConstant('{app}\logs\install.log')]), mbError, MB_OK);
+  if Reopen then OpenAgain;
 end;

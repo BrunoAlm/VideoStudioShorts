@@ -5,11 +5,11 @@ and a release is tagged v<VERSION> with VideoStudioSetup.exe attached.
 
 github.com/<repo>/releases/latest redirects to .../releases/tag/v<version>, so the redirect target is all we need
 (no API, no rate limit), like LocalClip's desktop app. On Windows, in a copy the setup installed, the update downloads
-that release's VideoStudioSetup.exe, runs it silently with /reopen=yes and quits: the setup copies the new files,
-installs what changed in requirements.txt, and opens the app again. Anywhere else (macOS, Linux, a git checkout)
+that release's VideoStudioSetup.exe, runs it silently with /reopen=yes and quits: the setup ends what is left of the app
+(its Claude and Codex sessions too), copies the new files, installs what changed, and only then opens the app again. Anywhere else (macOS, Linux, a git checkout)
 the footer only says a new version exists and links to it.
 """
-import json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import atexit, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 import config, system
 
 REPO = "BrunoAlm/VideoStudioShorts"
@@ -107,7 +107,15 @@ def _download(version, dest):
         if f.read(2) != b"MZ" or os.path.getsize(dest) < 1 << 20: raise OSError("the download is not the setup")
 
 
-def install(quit_app=lambda: os._exit(0)):
+def _quit():
+    """Quit for the setup: the exit handlers end Claude and Codex sessions first (os._exit alone skips them).
+    The setup then ends whatever is still left of this app's process tree (installer/stopapp.ps1)."""
+    try: atexit._run_exitfuncs()
+    except Exception as e: print("update quit:", e, file=sys.stderr)
+    os._exit(0)
+
+
+def install(quit_app=_quit):
     """Download the newest setup and run it silently; the app then quits and the setup opens it again.
     Returns an error string, or None once the download started (it goes on in a thread)."""
     latest = newer(STATE["latest"]) if STATE["latest"] else None

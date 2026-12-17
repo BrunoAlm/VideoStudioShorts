@@ -169,6 +169,13 @@ def temp_alarm(topic):
             config.ntfy(topic, f"PC quente: CPU {cpu:.0f} °C, GPU {gpu:.0f} °C."); last = time.time()
 
 
+def just_updated():
+    """The self-update ran in the last 3 minutes (updater.py writes logs/update.json when it starts the setup)."""
+    try:
+        with open(os.path.join(config.LOGS, "update.json"), encoding="utf-8") as f: return time.time() - json.load(f).get("at", 0) < 180
+    except (OSError, ValueError, AttributeError): return False
+
+
 def main():
     threading.Thread(target=automation.queue_loop, daemon=True).start()
     if any(c.get("kind") == "brand" for c in config.CHANNELS): routes_brand.music_pack()
@@ -178,9 +185,14 @@ def main():
     class Srv(ThreadingHTTPServer):
         allow_reuse_address = False  # on Windows SO_REUSEADDR let a second server share the port and the window showed it
     try:
-        # Windows lets a 127.0.0.1 bind sit on top of a running copy's 0.0.0.0 one, so ask the port first
-        try: socket.create_connection(("127.0.0.1", config.PORT), 0.5).close(); raise OSError("port in use")
-        except (ConnectionError, TimeoutError): pass
+        # Windows lets a 127.0.0.1 bind sit on top of a running copy's 0.0.0.0 one, so ask the port first.
+        # Just after an update the old copy may still be closing: wait for it a little before saying it is open.
+        until = time.time() + (20 if just_updated() else 0)
+        while True:
+            try: socket.create_connection(("127.0.0.1", config.PORT), 0.5).close()
+            except (ConnectionError, TimeoutError): break
+            if time.time() >= until: raise OSError("port in use")
+            time.sleep(0.5)
         srv = Srv(("0.0.0.0" if config.REMOTE else "127.0.0.1", config.PORT), Handler)
     except OSError:
         system.alert("Video Studio", config.L(f"O Video Studio já está aberto, ou outro programa usa a porta {config.PORT}. Feche-o e abra o Video Studio de novo.",
