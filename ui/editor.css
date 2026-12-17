@@ -303,3 +303,15 @@
 .ed-chk.eng { border-left-color: var(--danger); }
 .ed-chk b { font: 12px var(--mono); color: var(--text-dim); flex: none; }
 .ed-chk-lufs, .ed-fx .none, .ed-chks .none { font-size: 13px; color: var(--text-dim); padding: 4px 2px; }
+
+/* full screen: the stage, its tools, the transport and the notes panel fill the screen, so pen, arrow and notes keep working;
+   the timeline and the header stay behind. The rail button and F switch it, Esc leaves. */
+#ed-full .ed-full-out, #ed-full[aria-pressed="true"] .ed-full-in { display: none; }
+#ed-full[aria-pressed="true"] .ed-full-out { display: inline; }
+.ed-top:fullscreen { width: 100vw; height: 100vh; background: var(--deep); }
+.ed-top:fullscreen .ed-side { max-height: 100vh; }
+@media (max-width: 700px) {
+  .ed-top:fullscreen { display: grid; grid-template: "stage" minmax(0, 1fr) "transport" auto "side" auto / 100%; }
+  .ed-top:fullscreen .ed-stage { height: auto; }
+  .ed-top:fullscreen .ed-side { max-height: 38dvh; overflow: auto; }
+}

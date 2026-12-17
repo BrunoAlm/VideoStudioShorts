@@ -1,5 +1,9 @@
 // Spanish UI text: Portuguese source -> translation. "{}" stands for a value. Applied by ui/i18n.js.
 (window.I18N_DICT = window.I18N_DICT || {}).es = {
+"Sair da tela cheia": "Salir de pantalla completa",
+"Tela cheia: vídeo, ferramentas e notas (F)": "Pantalla completa: video, herramientas y notas (F)",
+"tela cheia (Esc sai)": "pantalla completa (Esc sale)",
+"O navegador não deixou abrir em tela cheia.": "El navegador no permitió la pantalla completa.",
 "Trabalhou por": "Trabajó durante",
 "Estilo": "Estilo",
 "Ver estilo": "Ver estilo",

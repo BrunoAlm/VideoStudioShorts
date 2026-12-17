@@ -1079,7 +1079,7 @@ window.Editor = (() => {
   const step = d => { video.pause(); video.currentTime = Math.max(0, Math.min(dur(), Math.round((now() + d) * fps()) / fps())); };
   function key(k, e = {}) {
     if (E.still && (k === 'ArrowLeft' || k === 'ArrowRight')) { if (!E.editing) goStill(E.stills[E.stills.indexOf(E.still) + (k === 'ArrowLeft' ? -1 : 1)]); return true; }
-    if (E.still && !['n', '?', 'Escape'].includes(k)) return false;
+    if (E.still && !['n', '?', 'f', 'Escape'].includes(k)) return false;
     if (k === ' ') { if (video.paused) { video.playbackRate = E.rate = +q('#ed-rate').value; video.play().catch(() => {}); } else video.pause(); }
     else if (k === 'k') video.pause();
     else if (k === 'l') { E.rate = video.paused ? 1 : Math.min(4, E.rate * 2); video.playbackRate = E.rate; video.play().catch(() => {}); }
@@ -1097,6 +1097,7 @@ window.Editor = (() => {
     else if (k === '-') TL().zoom(0.8);
     else if (k === '0') { TL().fit(); E.zoomed = false; }
     else if (k === 'Delete' || k === 'Backspace') { if (!TL().del()) msg('Selecione um efeito para tirar.'); }
+    else if (k === 'f') full();
     else if (k === '?') q('#ed-keys').togglePopover();
     else if (k === 'Escape' && q('#ed-keys').matches(':popover-open')) return false;
     else if (k === 'Escape') { if (E.editing) closeForm(); else markIO(null, null); }
@@ -1171,12 +1172,22 @@ window.Editor = (() => {
   function tipOff() { try { return localStorage.getItem('ss.ed.tip') === 'off'; } catch { return false; } }
   q('#ed-keys-btn').onclick = () => q('#ed-keys').togglePopover();  // no popovertarget: app.js anchors those under their button
   q('#ed-keys-x').onclick = () => q('#ed-keys').hidePopover();
+  // full screen: .ed-top (stage, rail, transport, notes) goes to the top layer, so drawing and notes work as before
+  const top = q('.ed-top'), fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function full(on = fsEl() !== top) {
+    if (on) (top.requestFullscreen || top.webkitRequestFullscreen)?.call(top)?.catch?.(() => msg('O navegador não deixou abrir em tela cheia.'));
+    else if (fsEl() === top) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {});
+  }
+  const fullSync = () => { const on = fsEl() === top, b = q('#ed-full'); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', I18N.t(on ? 'Sair da tela cheia' : 'Tela cheia')); };
+  document.addEventListener('fullscreenchange', fullSync); document.addEventListener('webkitfullscreenchange', fullSync);
+  q('#ed-full').hidden = !(top.requestFullscreen || top.webkitRequestFullscreen);
+  q('#ed-full').onclick = () => full();
   q('#ed-tip-x').onclick = () => { q('#ed-tipbar').hidden = true; try { localStorage.setItem('ss.ed.tip', 'off'); } catch {} };
 
   return {
     show: (ch, slug) => show(ch, slug, E.want || null).finally(() => { E.want = null; }),
     open(path) { E.want = path; },
-    hide() { video.pause(); },
+    hide() { video.pause(); full(false); },
     seek(t) { video.currentTime = t; draw(); },
     state: E, live,
   };
