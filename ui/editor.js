@@ -1188,6 +1188,27 @@ window.Editor = (() => {
     show: (ch, slug) => show(ch, slug, E.want || null).finally(() => { E.want = null; }),
     open(path) { E.want = path; },
     hide() { video.pause(); full(false); },
+    // the episode's files changed (Claude or Codex rendered after a note): the newest video or the open still comes back on
+    // its own. Only when you were on the newest version, nothing plays and no note is open; else it waits for the next poll.
+    update(ch, slug, a) {
+      if (!visible() || ch !== E.ch || slug !== E.slug || !a) return;
+      if (E.still) {
+        const f = epFiles(a).stills.find(x => x.path === E.still.path);
+        if (f && f.url !== E.still.url && !E.editing) showStill(ch, slug, f.path).then(() => msg('Quadro novo carregado.'));
+        return;
+      }
+      if (!E.tl) return;
+      const pickNew = vs => { vs = vs.filter(v => !/ptbr/i.test(v.name)); return (vs.filter(v => !/sem_narracao/.test(v.name)).length ? vs.filter(v => !/sem_narracao/.test(v.name)) : vs).at(-1); };
+      const nw = pickNew(a.video?.tries || []);
+      if (!nw || nw.url === E.tl.video.url) return;
+      if (pickNew(E.tl.videos)?.path !== E.tl.video.path) {  // you picked an older version: say so once, keep yours
+        if (E.toldNew !== nw.url) { E.toldNew = nw.url; msg(tf('Saiu uma versão nova ({}): escolha em Versão.', nw.name)); }
+        return;
+      }
+      if (E.editing || !video.paused || E.autoLoading) return;
+      E.autoLoading = true;
+      show(ch, slug, null, true).then(() => msg(tf('Versão nova carregada: {}', nw.name))).finally(() => { E.autoLoading = false; });
+    },
     seek(t) { video.currentTime = t; draw(); },
     state: E, live,
   };

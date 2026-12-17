@@ -1,5 +1,8 @@
 // English UI text: Portuguese source -> translation. "{}" stands for a value. Applied by ui/i18n.js.
 (window.I18N_DICT = window.I18N_DICT || {}).en = {
+"Quadro novo carregado.": "New frame loaded.",
+"Saiu uma versão nova ({}): escolha em Versão.": "A new version is out ({}): pick it in Version.",
+"Versão nova carregada: {}": "New version loaded: {}",
 "Sair da tela cheia": "Exit full screen",
 "Tela cheia: vídeo, ferramentas e notas (F)": "Full screen: video, tools and notes (F)",
 "tela cheia (Esc sai)": "full screen (Esc leaves)",

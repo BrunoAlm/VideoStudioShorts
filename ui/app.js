@@ -998,6 +998,7 @@ async function loadAssets(st) {
   // the page redraws only when a file appears or goes, so a playing preview is not cut by a render that rewrites its file
   st.assets = a; st.assetSig = ep + JSON.stringify([a.info, ASSETS.map(([k]) => a[k]?.tries.map(f => f.name + f.at))]);
   if (isCur(st)) renderPage();
+  if (isCur(st) && tab === 'editor' && !epStat()?.render) Editor.update(st.ch.id, ep, a);  // a render a note asked for, by Claude or Codex, shows up in Revisar
 }
 const thumb = f => `/thumb?p=${encodeURIComponent(f.path)}&t=${f.at}`;
 const reveal = f => `<button class="ghost small" data-reveal="${esc(f.path)}">Abrir na pasta</button>`;
