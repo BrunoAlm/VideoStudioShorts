@@ -2,7 +2,7 @@
 ; (Python 3.13 + pywebview, ffmpeg, yt-dlp, Claude Code), then makes the shortcuts.
 ; Build: "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\ShortsStudio.iss  ->  installer\Output\VideoStudioSetup.exe
 
-#define AppVer "1.3.1"
+#define AppVer "1.4.0"
 
 ; The app passes its own tests before it is packed: check.py, test_*.py and a first boot, on a clean copy of the tracked files.
 ; To work on the installer alone: ISCC /DNoSmoke installer\ShortsStudio.iss

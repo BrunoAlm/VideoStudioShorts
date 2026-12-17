@@ -40,7 +40,7 @@ To be clear about what you get:
 
 - **Channels, not projects.** Each series is a channel with its own skill, folder and episode list. Drag channels in the sidebar to put them in your order.
 - **Make a channel from references.** Paste YouTube links, local mp4s or a description. Claude studies the style, writes a style report for you to approve, then writes the channel's skill. No references? Open **My style** and pick the look by clicking: 30 presets, colors, font, caption and motion, shown live in a 9:16 frame.
-- **One Claude session per episode.** Headless `claude -p` runs in the background. Close the tab and come back; the conversation is kept. Open episodes of several channels in tabs.
+- **One Claude session per episode.** Headless `claude -p` runs in the background. Close the tab and come back; the conversation is kept. Open episodes of several channels in tabs. A channel can run on Codex (ChatGPT) instead of Claude.
 - **Six clear steps.** Idea, Script, Voice, Test, Final, Posting. Nothing renders before the script is OK.
 - **Automation per channel.** *Review* (you approve the script and the test), *Mixed* (you approve only the script; the rest runs and posts on a schedule) or *Automatic* (nothing waits for you). Set the posting times for the last two.
 - **Review on the frame.** Watch a test, click the picture to pin a note to that frame, and send all notes to Claude in one message.
@@ -49,7 +49,7 @@ To be clear about what you get:
 - **Analyses.** Claude reads the YouTube numbers and the scripts, and says what to keep and what to change.
 - **Post to YouTube from the app.** Upload a delivered episode with its title, description, tags and thumbnail, now or scheduled. See its numbers on the episode, and each channel's analytics on its **Analytics** tab.
 - **Setup that fixes itself.** The **Setup** page checks the programs, the Claude login and each channel's keys, with a button for each missing piece.
-- **Plan usage at a glance.** The 5-hour and weekly Claude limits are one click away in the sidebar.
+- **Plan usage at a glance.** The 5-hour and weekly limits of your Claude and Codex (ChatGPT) plans are one click away in the sidebar.
 - **Permission requests in the app.** When Claude needs to run something outside its allow list, the request shows in the chat for you to accept or deny.
 - **Simple mode for brands.** For a business owner instead of a YouTube channel: **New brand** reads the brand's site and social links for its colors, font and logo; each video starts from a one-line brief and the owner's photos. Claude writes a layered project that the app plays live, the owner tweaks it by hand (text, photos, music, voice), and **Export** renders the mp4 for Reels, Stories, feed or YouTube. A free music pack, the brand's own ElevenLabs voice and phone sharing by QR code are built in.
 - **Share a channel.** **Export channel** packs a channel's skill and engine (no episodes) into a zip anyone can import.
