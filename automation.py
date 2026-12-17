@@ -7,6 +7,7 @@ import json, os, re, sys, threading, time
 from datetime import datetime, timedelta, timezone
 
 QUEUE = os.path.join(config.LOGS, "queue.json")  # {channel id: [topic, ...]}: episodes to start one after another
+TOPIC_MAX = 2000  # characters of one queued topic (the box in ui/extras.js has the same maxlength)
 
 
 def queue_get():
@@ -22,7 +23,7 @@ QLOCK = threading.Lock()  # the queue loop pops while the UI adds or removes: on
 def queue_edit(cid, fn):
     """fn(current topics) -> new topics, read and written under QLOCK. Returns the saved list."""
     with QLOCK:
-        q = queue_get(); q[cid] = [str(x).strip()[:300] for x in fn(list(q.get(cid, []))) if str(x).strip()][:50]
+        q = queue_get(); q[cid] = [str(x).strip()[:TOPIC_MAX] for x in fn(list(q.get(cid, []))) if str(x).strip()][:50]
         os.makedirs(config.LOGS, exist_ok=True)
         with open(QUEUE, "w", encoding="utf-8") as f: json.dump(q, f, ensure_ascii=False, indent=1)
         return q[cid]
@@ -35,7 +36,7 @@ def queue_op(cid, body):
     """The Ideias page and the channel's queue box: {"add": topic, "first"?: bool} | {"remove": topic} | {"up": topic} | {"topics": [...]}."""
     def fn(q):
         if isinstance(body.get("topics"), list): return body["topics"]
-        t = str(body.get("add") or body.get("remove") or body.get("up") or "").strip()[:300]
+        t = str(body.get("add") or body.get("remove") or body.get("up") or "").strip()[:TOPIC_MAX]
         if "add" in body: return ([t] + q if body.get("first") else q + [t]) if t and t not in q else q
         if "remove" in body: return [x for x in q if x != t]
         if "up" in body and t in q and (i := q.index(t)) > 0: q[i - 1], q[i] = q[i], q[i - 1]

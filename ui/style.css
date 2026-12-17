@@ -161,6 +161,24 @@ svg.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-wid
 .rail-btn:hover { background: var(--surface-2); border-color: transparent; }
 #lim-btn { order: 1; display: flex; align-items: center; }
 #lang-pick { order: 2; }
+/* the version under it all, and the update from the GitHub releases */
+.app-ver { order: 3; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-height: 20px; padding: 2px 8px 0; font-size: 11px; color: var(--text-faint); }
+.app-ver:empty { display: none; }
+.app-ver a, .app-ver .link { color: inherit; font: inherit; text-decoration: none; padding: 0; }
+.app-ver .upd-ver { font-family: var(--mono); }
+.app-ver a:hover, .app-ver .link:hover { color: var(--text); text-decoration: underline; }
+.app-ver .upd-check { width: 18px; height: 18px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-size: 12px; line-height: 1; }
+.app-ver .upd-check:hover { color: var(--text); }
+.app-ver .upd-go { color: var(--warn); font-weight: 600; flex-basis: 100%; text-align: left; }
+.app-ver small { flex-basis: 100%; font-size: 10.5px; }
+.app-ver .upd-err { color: var(--danger); }
+.upd-cover { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px;
+  text-align: center; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(4px); }
+.upd-cover[hidden] { display: none; }
+.upd-spin { width: 34px; height: 34px; border: 3px solid var(--surface-3); border-top-color: var(--text); border-radius: 50%; animation: upd-spin 1s linear infinite; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+.upd-title { margin: 6px 0 0; font-size: 18px; font-weight: 600; color: var(--text); }
+.upd-sub { margin: 0; max-width: 380px; font-size: 13px; color: var(--text-dim); }
 .lang-pick { appearance: none; color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-align: center; text-align-last: center; cursor: pointer; }
 .lang-pick option { background: var(--surface-2); color: var(--text); }
 #chlist > li.dragging { opacity: .35; }
@@ -185,6 +203,9 @@ svg.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-wid
   .side-foot { display: flex; flex-direction: column; align-items: center; }
   .rail-btn { width: 40px; padding: 0 4px; }
   .lim-mini b { display: none; }
+  .app-ver { padding: 0; justify-content: center; }
+  .app-ver > :not(.upd-ver) { display: none; }  /* the icon rail: only the number, orange when a new one waits */
+  .app-ver.has-upd .upd-ver { color: var(--warn); }
   .badge.wait { min-width: 15px; height: 15px; padding: 0 4px; background: var(--warn); color: #1d1604; font-size: 12px; line-height: 15px; }
 }
 
@@ -899,6 +920,7 @@ dialog:is(#newch, #ytd) { max-height: 94vh; }
   .rail-btn { margin-top: 0; width: auto; }
   #main { border-radius: var(--r-md); }
   .side-foot { margin: 0 0 0 auto; flex-direction: row; padding: 0; }
+  .app-ver { display: none; }
   .head { padding: 0 6px 0 12px; }
   #crumb-ch { padding-inline: 4px; }
   /* top = body padding + rail 44 + gap 6 + top bar 52 + gap 6 */

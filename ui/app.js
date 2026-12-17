@@ -1883,6 +1883,46 @@ function railItem(ch) {
   $('#chlist').appendChild(li);
 }
 
+// ---------- the version in the sidebar's footer, and the update from the GitHub releases (updater.py) ----------
+// At the app's start a new release installs by itself when nothing is working; found later, or while something runs,
+// it waits for a click on "Atualizar". A copy that cannot install itself (macOS, Linux, git) links to the release.
+const UPD = { first: true, timer: 0 };
+function updCover(v) {
+  $('#upd-cover .upd-title').textContent = I18N.t(`Atualizando o Video Studio para a versão ${v}…`);
+  $('#upd-cover').hidden = false;
+}
+async function updInstall(u, force = false) {
+  updCover(u.latest);
+  const r = await post('/api/update', force ? { force: true } : {}).catch(() => null);
+  if (r?.ok) return;
+  $('#upd-cover').hidden = true;
+  const e = r ? (await r.json().catch(() => ({}))).error : '';
+  if (e) alert(I18N.t(e));
+  updCheck();
+}
+async function updCheck(refresh = false) {
+  clearTimeout(UPD.timer);
+  UPD.timer = setTimeout(() => updCheck(true), 30 * 60_000);
+  const u = await fetch('/api/update' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+  const box = $('#app-ver');
+  if (!u) return;
+  const first = UPD.first; UPD.first = false;
+  if (first && u.auto) return updInstall(u);
+  if (u.phase === 'downloading' || u.phase === 'installing') { updCover(u.latest || ''); return; }
+  let note = '';
+  if (u.latest && u.can_install)
+    note = `<button type="button" class="link upd-go" title="${esc(I18N.t('Baixa e instala a versão nova; o app fecha e abre de novo'))}">${esc(I18N.t(`Atualizar para ${u.latest}`))}</button>`
+      + (u.busy ? `<small>${esc(I18N.t('espera o trabalho em andamento'))}</small>` : '')
+      + (u.phase === 'failed' || u.tried ? `<small class="upd-err" title="logs\\update.log">${esc(I18N.t('a última tentativa falhou'))}</small>` : '');
+  else if (u.latest) note = `<a href="${esc(u.url)}" target="_blank" rel="noopener">${esc(I18N.t(`Versão ${u.latest} disponível`))}</a>`;
+  box.innerHTML = `<a class="upd-ver" href="${esc(u.url)}" target="_blank" rel="noopener" title="${esc(I18N.t('Notas das versões no GitHub'))}">v${esc(u.version)}</a>`
+    + `<button type="button" class="icon upd-check" aria-label="${esc(I18N.t('Procurar atualização'))}" title="${esc(I18N.t('Procurar atualização'))}">↻</button>${note}`;
+  box.classList.toggle('has-upd', !!u.latest);
+  box.querySelector('.upd-check').onclick = () => updCheck(true);
+  const go = box.querySelector('.upd-go');
+  if (go) go.onclick = () => (!u.busy || confirm(I18N.t('Tem trabalho em andamento. Atualizar agora interrompe esse trabalho. Continuar?'))) && updInstall(u, u.busy);
+}
+
 // ---------- boot ----------
 (async () => {
   DATA = await (await fetch('/api/state')).json();
@@ -1907,6 +1947,7 @@ function railItem(ch) {
   if (k0 && (wantTab === 'studio' || wantTab === 'editor') && !k0.endsWith(':_style')) { TP[k0] ||= { p: 'ov', ed: wantTab === 'editor' }; openTab(k0); }
   else show(ch0, 'episodes');
   window.setupCheck?.(true);  // something this PC needs is missing: the Configuração page opens by itself
+  updCheck(true);
   SSE = new EventSource('/events');
   SSE.onmessage = m => {
     const e = JSON.parse(m.data);

@@ -19,6 +19,7 @@ module imports it (run as a script it is "__main__": an `import app` elsewhere w
   pcsetup.py     the Setup page: what this PC needs and the button for each missing piece
   editor.py      the Editor tab: timeline lanes, waveforms, notes on frames
   youtube.py     YouTube login, upload and numbers
+  updater.py     the app's version (VERSION) and its update from the GitHub releases
 Simple mode (business brands):
   brands.py      a brand, its kit and uploads, its videos
   strips.py      filmstrips and waveforms for the timelines (both editors)

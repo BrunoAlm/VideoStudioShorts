@@ -52,7 +52,7 @@ def _num(v, lo, hi, default):
     return default if v != v else min(max(v, lo), hi)  # v != v: NaN
 
 
-def _text(v, n=300):
+def _text(v, n=1000):
     return str(v)[:n] if v is not None else ""
 
 

@@ -2,7 +2,11 @@
 ; (Python 3.13 + pywebview, ffmpeg, yt-dlp, Claude Code), then makes the shortcuts.
 ; Build: "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\ShortsStudio.iss  ->  installer\Output\VideoStudioSetup.exe
 
-#define AppVer "1.4.1"
+; The version lives in VERSION at the root (updater.py reads it too). A release is tagged v<VERSION> and carries
+; Output\VideoStudioSetup.exe: the app downloads it from there and runs it with /VERYSILENT /reopen=yes to update itself.
+#define VerFile FileOpen(AddBackslash(SourcePath) + "..\VERSION")
+#define AppVer Trim(FileRead(VerFile))
+#expr FileClose(VerFile)
 
 ; The app passes its own tests before it is packed: check.py, test_*.py and a first boot, on a clean copy of the tracked files.
 ; To work on the installer alone: ISCC /DNoSmoke installer\ShortsStudio.iss
@@ -28,6 +32,8 @@ UninstallDisplayIcon={app}\ui\icon.ico
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
+; the app quits by itself before its update runs, and the setup opens it again (Reopen below): no second copy from Windows
+RestartApplications=no
 ShowLanguageDialog=auto
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -106,6 +112,8 @@ Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; \
 ; Opened through the 64-bit cmd, not by Setup itself: Setup is a 32-bit program, and a 32-bit program reads a shortcut to
 ; "C:\Program Files\Python3xx\pythonw.exe" as "C:\Program Files (x86)\...", which is not there ("ShellExecuteEx failed; code 3").
 Filename: "{sys}\cmd.exe"; Parameters: "/c start """" ""{userprograms}\Video Studio.lnk"""; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent runhidden
+; The app's self-update (updater.py) runs this setup silently with /reopen=yes and quits; this opens it again.
+Filename: "{sys}\cmd.exe"; Parameters: "/c start """" ""{userprograms}\Video Studio.lnk"""; Flags: nowait runhidden; Check: Reopen
 
 [UninstallDelete]
 Type: files; Name: "{userdesktop}\Video Studio.lnk"
@@ -113,6 +121,11 @@ Type: files; Name: "{userprograms}\Video Studio.lnk"
 Type: filesandordirs; Name: "{app}\__pycache__"
 
 [Code]
+function Reopen: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:reopen|no}') = 'yes');
+end;
+
 var
   AuthPage: TWizardPage;
   AuthStatus: TNewStaticText;

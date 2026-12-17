@@ -195,7 +195,7 @@ def parse(html, base):
     else:
         out["site"] = urlsplit(base).hostname.removeprefix("www.")
         out["handle"] = next((h for h in map(handle_of, (urljoin(base, x) for x in p.hrefs)) if h), "")
-    out["about"] = re.sub(r"\s+", " ", out["about"]).strip()[:400]
+    out["about"] = re.sub(r"\s+", " ", out["about"]).strip()[:1000]
     out["whatsapp"] = "" if ig else phone_of(p.hrefs, p.text)
     rels = lambda a: (a.get("rel") or "").lower().split()
     logos = [urljoin(base, i.get("src")) for i in p.imgs if i.get("src") and re.search(r"logo", " ".join((i.get("src"), i.get("alt", ""), i.get("class", ""), i.get("id", ""))), re.I)]

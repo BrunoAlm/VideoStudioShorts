@@ -81,10 +81,10 @@ def clean_kit(k):
     """Only known fields, each checked: this file is read by the player and by Claude."""
     k = k if isinstance(k, dict) else {}
     handle = re.sub(r"[^\w.@]", "", str(k.get("handle") or ""))[:31]
-    out = {"name": str(k.get("name") or "")[:60], "about": str(k.get("about") or "")[:400],
+    out = {"name": str(k.get("name") or "")[:60], "about": str(k.get("about") or "")[:1000],
            "handle": ("@" + handle.lstrip("@")) if handle.strip("@") else "",
-           "site": str(k.get("site") or "")[:120], "whatsapp": re.sub(r"[^\d+ ()-]", "", str(k.get("whatsapp") or ""))[:25],
-           "tone": str(k.get("tone") or "")[:200],
+           "site": str(k.get("site") or "")[:300], "whatsapp": re.sub(r"[^\d+ ()-]", "", str(k.get("whatsapp") or ""))[:25],
+           "tone": str(k.get("tone") or "")[:500],
            "colors": [c for c in (k.get("colors") or []) if isinstance(c, str) and HEX.match(c)][:4] or ["#F28C28", "#1B1510", "#FFF6EC"],
            "font": k.get("font") if k.get("font") in FONTS else "Montserrat"}
     v = k.get("voice")
@@ -268,7 +268,7 @@ def note_lanes(p):
 
 def clean_brief(b):
     b = b if isinstance(b, dict) else {}
-    return {"topic": str(b.get("topic") or "").strip()[:600],
+    return {"topic": str(b.get("topic") or "").strip()[:5000],
             "kind": b.get("kind") if b.get("kind") in KINDS else "promo",
             "format": b.get("format") if b.get("format") in FORMATS else "reels",
             "length": int(min(max(b["length"], 5), project.MAX_DUR)) if isinstance(b.get("length"), (int, float)) and b["length"] == b["length"] else 15,

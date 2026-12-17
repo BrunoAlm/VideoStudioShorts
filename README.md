@@ -148,6 +148,8 @@ You need a Claude **Pro or Max** plan. Engines may need more: the example needs 
    | yt-dlp | studies YouTube references for a new channel |
    | Claude Code | does the work |
 
+**Updates:** the app checks the [Releases](https://github.com/BrunoAlm/VideoStudioShorts/releases) when it opens and every 30 minutes. Its version shows at the bottom of the sidebar. When a newer release is out and nothing is working, it downloads that release's setup, installs it silently and opens again by itself; while a video is being made, it waits and shows **Update to …** in the sidebar instead. macOS, Linux and git copies only show that a new version exists.
+
 4. **Connect your Claude plan.** Video Studio runs on your own Claude plan, with no API key. Click **Connect to Claude**, sign in on claude.ai in the browser, click **Authorize**, then **Check**. The page shows **Connected** with your account. Already logged in to Claude Code? The page says so and you click **Next**.
 5. On the last page, tick **Open Video Studio**.
 

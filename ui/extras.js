@@ -193,7 +193,7 @@ $('#page').addEventListener('click', async e => {
 const qNote = ch => I18N.t((ch.mode?.mode || 'review') === 'auto' ? 'Quando o canal fica livre, o próximo tema vai sozinho do roteiro até a postagem agendada.'
   : 'Quando o canal fica livre, o próximo tema começa sozinho e para no roteiro, esperando o seu OK.');
 function qBox(box, ch, onq) {  // the list with ↑ and ✕ plus an add box; the channel home and the Ideias page both use it
-  box.innerHTML = `<form class="qadd"><input name="t" maxlength="300" placeholder="${esc(I18N.t('Tema do próximo episódio'))}" aria-label="${esc(I18N.t('Tema novo'))}">
+  box.innerHTML = `<form class="qadd"><input name="t" maxlength="2000" placeholder="${esc(I18N.t('Tema do próximo episódio'))}" aria-label="${esc(I18N.t('Tema novo'))}">
     <button>${I18N.t('Adicionar à fila')}</button></form><ol class="qlist"></ol>`;
   const ol = box.querySelector('ol');
   let q = [];

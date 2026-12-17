@@ -447,7 +447,7 @@ def rate_still(folder, name, r, why=(), text=""):
         if r in ("ok", "bad"):
             bad = r == "bad"
             d[name] = {"r": r, "why": [w for w in REASONS if bad and isinstance(why, list) and w in why],
-                       "text": " ".join(str(text or "").split())[:300] if bad else "", "at": time.time(), "sent": False}
+                       "text": " ".join(str(text or "").split())[:1000] if bad else "", "at": time.time(), "sent": False}
         else: d.pop(name, None)
         _write_json(_stills_path(folder), d)
         return d

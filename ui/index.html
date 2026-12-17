@@ -47,8 +47,14 @@
       <option value="pt">PT</option><option value="en">EN</option><option value="es">ES</option>
     </select>
     <button id="lim-btn" class="rail-btn" popovertarget="lim-pop" aria-label="Uso dos planos" title="Uso dos planos"><span class="lim-mini"></span></button>
+    <div id="app-ver" class="app-ver" aria-live="polite"></div>
   </div>
 </nav>
+<div id="upd-cover" class="upd-cover" role="status" hidden>
+  <div class="upd-spin" aria-hidden="true"></div>
+  <p class="upd-title"></p>
+  <p class="upd-sub">O Video Studio fecha, instala a versão nova e abre de novo sozinho. Leva um ou dois minutos.</p>
+</div>
 <div id="lim-pop" class="pop" popover aria-label="Uso dos planos">
   <p class="pop-title">Uso dos planos</p>
   <div id="limits" title="Uso dos seus planos Claude e Codex, somando todas as sessões, do app ou não. Atualiza a cada minuto."></div>

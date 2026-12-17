@@ -9,7 +9,7 @@ So a new route needs one `expect(...)` line below.
 import glob, inspect, json, os, re, tempfile, threading, time, urllib.error, urllib.request
 from urllib.parse import quote
 from http.server import ThreadingHTTPServer
-import app, config, system, episodes, channels, automation, sessions, routes, pcsetup, youtube, library, brands, routes_brand
+import app, config, system, episodes, channels, automation, sessions, routes, pcsetup, youtube, library, brands, routes_brand, updater
 
 # ---------- a sandbox: one channel "demo" with one episode "fox", every file the app writes inside a temp folder
 T = tempfile.mkdtemp(prefix="ss_routes_")
@@ -119,6 +119,10 @@ hit.add(("GET", "/events"))
 
 # ---------- POST: the app itself
 assert expect(200, "/api/prefs", {"lang": "en", "bogus": 1}) == {"lang": "en"}
+updater.latest_release = lambda timeout=8: updater.VERSION  # no GitHub here: the newest release is this one
+u = expect(200, "/api/update?refresh=1")
+assert u["version"] == updater.VERSION and u["latest"] is None and not u["auto"] and not u["busy"], u
+expect(400, "/api/update", {})  # nothing newer to install
 expect(400, "/api/setup/fix", {"step": "nope"})
 expect(404, "/api/setup/readme", {"ch": "demo"})
 expect(400, "/api/setup/key", {"name": "PATH", "value": "x"})

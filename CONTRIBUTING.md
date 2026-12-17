@@ -44,6 +44,15 @@ start.cmd
 - UI text is written in Portuguese in the code. Add the English and Spanish text to `ui/lang/en.js` and `ui/lang/es.js`.
 - Engines are separate from the app. To add your own, read "Bring your own engine" in the README.
 
+## Releasing a version
+
+1. Put the new number in `VERSION` (the installer and the app's footer both read it).
+2. Build the setup: `"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\ShortsStudio.iss` (it runs the tests first).
+3. Publish it as a release tagged `v<VERSION>` with `installer\Output\VideoStudioSetup.exe` attached, for example
+   `gh release create v1.5.0 installer\Output\VideoStudioSetup.exe --title "Video Studio 1.5.0" --notes "..."`.
+
+Installed copies see the new release within 30 minutes (or when they open) and update themselves (`updater.py`). The asset must keep the name `VideoStudioSetup.exe`.
+
 ## What not to commit
 
 Channels, episodes, videos, keys and tokens (`youtube.json`, `remote.json`) stay out of git. Check `git status` before you commit.

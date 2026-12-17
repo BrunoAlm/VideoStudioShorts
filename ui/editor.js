@@ -28,7 +28,7 @@ window.Stills = (() => {
       <button type="button" class="st-bad" data-rate="bad" aria-pressed="${v?.r === 'bad'}" title="Refazer">✗ <span>Refazer</span></button></div>`
     + (v?.r !== 'bad' ? '' : `<div class="st-why"><div class="st-chips" role="group" aria-label="O que refazer">${WHY.map(w =>
       `<button type="button" class="st-chip" data-why="${w}" aria-pressed="${v.why.includes(w)}">${w}</button>`).join('')}</div>
-      <input class="st-text" data-why-text maxlength="300" value="${esc(v.text)}" placeholder="Detalhe (opcional)" aria-label="Detalhe para refazer ${esc(f.name)}"></div>`);
+      <input class="st-text" data-why-text maxlength="1000" value="${esc(v.text)}" placeholder="Detalhe (opcional)" aria-label="Detalhe para refazer ${esc(f.name)}"></div>`);
   function summary(files, ch, slug) {
     const v = files.map(f => get(ch, slug)[f.name]), ok = v.filter(x => x?.r === 'ok').length, bad = v.filter(x => x?.r === 'bad').length;
     return { ok, bad, none: files.length - ok - bad, unsent: v.filter(x => x && !x.sent).length };

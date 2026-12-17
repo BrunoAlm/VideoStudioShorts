@@ -1,6 +1,6 @@
 """Every HTTP path the UI calls: one function per path, in the GET, POST or SESSION table.
 """
-import config, episodes, analytics, channels, automation, sessions, pcsetup, system, codex
+import config, episodes, analytics, channels, automation, sessions, pcsetup, system, codex, updater
 import editor, youtube
 import brands, project, render, strips
 import hashlib, json, os, queue, re, shutil, subprocess, tempfile, threading, time, webbrowser
@@ -297,6 +297,26 @@ def post_engine_import(h):  # the one POST without a JSON body: it is the pack f
 
 @route(POST, "/api/prefs")
 def post_prefs(h, body, c): return config.save_prefs(body)
+
+
+def busy():
+    """Something an update would cut: a Claude or Codex turn, a YouTube upload or fetch, a brand video's export."""
+    import routes_brand  # late: it imports this module
+    return any(s.running for s in sessions.convs.values()) or any(u.get("running") for u in episodes.UPLOADS.values()) \
+        or any(r.get("running") for r in analytics.REPORTS.values()) or routes_brand.EXPORTING.locked()
+
+
+@route(GET, "/api/update")
+def get_update(h, q):  # the footer: this version and the newest release; ?refresh=1 asks GitHub now
+    updater.check(force=q.get("refresh") == "1")
+    return updater.status(busy())
+
+
+@route(POST, "/api/update")
+def post_update(h, body, c):  # install the newest release now (the footer's button, or by itself when nothing is working)
+    if busy() and not body.get("force"): return {"error": "Espere o trabalho em andamento terminar."}, 409
+    err = updater.install()
+    return ({"error": err}, 400) if err else {"ok": True}
 
 
 @route(POST, "/api/setup/fix")

@@ -155,7 +155,7 @@ window.Simple = (() => {
         <h1>Novo vídeo</h1>
         <div class="sm-cola">
         <label class="sm-field"><span>Sobre o que é o vídeo?</span>
-          <textarea name="topic" rows="3" maxlength="600" required placeholder="Ex.: pão de queijo em dobro todo sábado até as 11h"></textarea></label>
+          <textarea name="topic" rows="3" maxlength="5000" required placeholder="Ex.: pão de queijo em dobro todo sábado até as 11h"></textarea></label>
         <fieldset class="sm-field"><legend>Tipo</legend><div class="sm-kinds">
           ${META.kinds.map((id, i) => `<label class="sm-opt"><input type="radio" name="kind" value="${id}" ${(META.kinds.includes(kind) ? id === kind : !i) ? 'checked' : ''}>
             <span><strong>${KIND[id][0]}</strong><small>${KIND[id][1]}</small></span></label>`).join('')}</div></fieldset>
@@ -362,8 +362,8 @@ window.Simple = (() => {
     const name = c.type === 'block' ? BLOCK[c.block] : TYPE[c.type], media = c.type === 'video' || c.type === 'audio';
     const words = [];
     for (const k of ['text', 'sub', 'was', 'now']) if (k in c || (k === 'text' && c.type === 'text'))
-      words.push(`<label class="sm-field"><span>${FIELD[k]}</span>${k === 'text' ? `<textarea data-k="text" rows="3" maxlength="300">${esc(c.text || '')}</textarea>`
-        : `<input type="text" data-k="${k}" value="${esc(c[k] || '')}" maxlength="300">`}</label>`);
+      words.push(`<label class="sm-field"><span>${FIELD[k]}</span>${k === 'text' ? `<textarea data-k="text" rows="3" maxlength="1000">${esc(c.text || '')}</textarea>`
+        : `<input type="text" data-k="${k}" value="${esc(c[k] || '')}" maxlength="1000">`}</label>`);
     if ('items' in c) words.push(`<label class="sm-field"><span>Itens, um por linha</span><textarea data-k="items" rows="4">${esc((c.items || []).join('\n'))}</textarea></label>`);
     if (/\*/.test(c.text || '')) words.push('<p class="sm-hint">A palavra entre *asteriscos* aparece em destaque.</p>');
     let look = '';
@@ -531,7 +531,7 @@ window.Simple = (() => {
       <div class="sm-field"><span>Desenhar</span><div class="sm-seg">${[['pen', 'Caneta'], ['arrow', 'Seta']].map(([v, l]) =>
         `<button data-brush="${v}" aria-pressed="${pen === v}">${ic(v)}${l}</button>`).join('')}
         <button data-act="stroke-undo" title="Apagar o último traço" aria-label="Apagar o último traço">${ic('undo')}</button></div></div>
-      <label class="sm-field"><span>O que mudar</span><textarea class="sm-note-text" rows="4" maxlength="1000"
+      <label class="sm-field"><span>O que mudar</span><textarea class="sm-note-text" rows="4" maxlength="4000"
         placeholder="Ex.: o logo está pequeno, quero maior aqui"></textarea></label>
       <div class="sm-note-go"><button class="ghost" data-act="note-cancel">Cancelar</button><button class="primary" data-act="note-save">Salvar nota</button></div>`;
     const ta = q('.sm-note-text'); ta.value = text; ta.focus(); ta.setSelectionRange(text.length, text.length);
@@ -713,15 +713,15 @@ window.Simple = (() => {
     const form = `<form class="sm-dlg-b sm-kit" novalidate>
       <div class="sm-kit-sign"></div>
       <div class="sm-field sm-scan"><label for="sm-link">Site e Instagram da empresa <small>um ou os dois</small></label>
-        <div class="sm-scan-row"><input type="text" id="sm-link" name="link" maxlength="200" autocomplete="url" value="${esc(k.site || '')}" placeholder="Site: padariasol.com.br" aria-label="Site da empresa">
-          <input type="text" name="link_ig" maxlength="200" value="${esc(k.handle || '')}" placeholder="Instagram: @padariasol" aria-label="Instagram da empresa">
+        <div class="sm-scan-row"><input type="text" id="sm-link" name="link" maxlength="300" autocomplete="url" value="${esc(k.site || '')}" placeholder="Site: padariasol.com.br" aria-label="Site da empresa">
+          <input type="text" name="link_ig" maxlength="300" value="${esc(k.handle || '')}" placeholder="Instagram: @padariasol" aria-label="Instagram da empresa">
           <button type="button" class="sm-scan-b">Buscar</button></div>
         <p class="sm-scan-msg" role="status">Cole o site, o Instagram ou os dois, e o app pega o nome, as cores, a letra, o telefone e o logo. Depois confira e corrija o que estiver errado.</p></div>
       <label class="sm-field"><span>Nome da empresa</span><input type="text" name="name" maxlength="40" required value="${esc(k.name)}" placeholder="Ex.: Padaria Sol"></label>
       <div class="sm-row"><label class="sm-field"><span>@ do Instagram</span><input type="text" name="handle" maxlength="31" value="${esc(k.handle)}" placeholder="@padariasol"></label>
         <label class="sm-field"><span>WhatsApp <small>opcional</small></span><input type="text" name="whatsapp" maxlength="25" value="${esc(k.whatsapp || '')}" placeholder="(19) 99999-0000"></label></div>
-      <label class="sm-field"><span>O que a empresa faz</span><input type="text" name="about" maxlength="400" value="${esc(k.about)}" placeholder="Padaria artesanal no centro de Campinas"></label>
-      ${page ? '' : `<label class="sm-field"><span>Jeito de falar <small>opcional</small></span><input type="text" name="tone" maxlength="200" value="${esc(k.tone || '')}" placeholder="Alegre e próximo, sem gírias"></label>`}
+      <label class="sm-field"><span>O que a empresa faz</span><input type="text" name="about" maxlength="1000" value="${esc(k.about)}" placeholder="Padaria artesanal no centro de Campinas"></label>
+      ${page ? '' : `<label class="sm-field"><span>Jeito de falar <small>opcional</small></span><input type="text" name="tone" maxlength="500" value="${esc(k.tone || '')}" placeholder="Alegre e próximo, sem gírias"></label>`}
       ${fresh ? '' : `<div class="sm-field sm-voice"><label for="sm-voice">Voz da narração <small>a mesma em todos os vídeos</small></label>
         <div class="sm-scan-row"><select id="sm-voice" name="voice" disabled><option value="">Carregando…</option></select>
           <button type="button" class="ghost icon small sm-voice-hear" aria-label="Ouvir a voz" disabled>${ic('play')}</button></div>

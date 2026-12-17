@@ -154,8 +154,8 @@ class Fake:
     def say(self, text): said.append(text)
     def alive(self): return False
 sessions.conv = lambda cid, ep: sessions.convs.setdefault(f"{cid}:{ep}", Fake())
-assert automation.queue_set("starter", [" cats ", "", "x" * 400, "dogs"]) == ["cats", "x" * 300, "dogs"]
-automation.queue_tick(); assert len(said) == 1 and "cats" in said[0] and automation.queue_get()["starter"][0] == "x" * 300
+assert automation.queue_set("starter", [" cats ", "", "x" * 2500, "dogs"]) == ["cats", "x" * 2000, "dogs"]
+automation.queue_tick(); assert len(said) == 1 and "cats" in said[0] and automation.queue_get()["starter"][0] == "x" * 2000
 sessions.convs["starter:new"].session_id = "s1"; automation.queue_tick(); assert len(said) == 1  # a new episode under way: wait
 sessions.convs.clear(); automation.queue_tick(); assert len(said) == 2
 print("QUEUE_OK")
