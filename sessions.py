@@ -643,8 +643,9 @@ CONVS = threading.RLock()   # one conversation made or switched at a time
 
 
 def claude_only(c, ep):
-    """Analyses, Ideas, the style and brand chats and every chat of a brand: Claude only, whatever the channel's provider."""
-    return (ep or "").startswith("_") or c.get("kind") == "brand"
+    """Analyses, Ideas, the brand chat and every chat of a brand: Claude only, whatever the channel's provider.
+    The style chat of a channel made in the app is not: the channel's agent studies its style and writes its skill."""
+    return c.get("kind") == "brand" or ((ep or "").startswith("_") and ep != "_style")
 
 
 def conv(ch, ep):

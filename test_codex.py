@@ -1,6 +1,6 @@
 """Self-check for codex.py (Codex CLI event translator, argv, prompt and the Codex session).
 Never launches codex: Popen is a fake that records argv and stdin and replays the fixture.  Run: python test_codex.py"""
-import io, json, os, tempfile, threading, time
+import io, json, os, shutil, tempfile, threading, time
 import config
 T = tempfile.mkdtemp(prefix="ss_codex_")
 config.LOGS, config.PREFS, config.SKILLS = os.path.join(T, "logs"), os.path.join(T, "prefs.json"), os.path.join(T, "skills")
@@ -73,6 +73,7 @@ def wait_idle(s, n=500):
     assert not s.running, "turn never ended"
 emitted = lambda s: [e for e in sessions.bus.history if e.get("k") == s.key]
 
+os.makedirs(os.path.join(config.SKILLS, C["skill"]), exist_ok=True); open(os.path.join(config.SKILLS, C["skill"], "SKILL.md"), "w").write("# demo\n")  # an episode channel has its skill
 s = codex.Codex(C, "fox"); s.say("oi"); wait_idle(s)
 assert s.model == "codex:default"
 assert started[0].cmd[1:3] == ["exec", "--json"] and "oi" in started[0].stdin_text and "SKILL.md" in started[0].stdin_text
@@ -221,6 +222,20 @@ r = routes.s_model({"model": "codex:default"}, an); assert r[1] == 400 and sessi
 B = dict(C, id="br", kind="brand"); config.CH["br"] = B; providers.set("br", "codex")
 bf = sessions.conv("br", "fox"); assert type(bf) is sessions.Claude and routes.s_model({"model": "codex:gpt-5.5"}, bf)[1] == 400
 providers.set("br", "claude"); providers.set("demo", "claude"); fresh_state()
+# 1b: the style chat of a channel made in the app runs on the channel's agent: Codex studies the style and writes the skill
+fresh_state(); sessions.convs.clear(); os.makedirs(os.path.join(C["cwd"], "_style"), exist_ok=True)
+assert not sessions.claude_only(C, "_style") and sessions.claude_only(C, "_analytics") and sessions.claude_only(B, "_style")
+sk = os.path.join(config.SKILLS, C["skill"]); shutil.rmtree(sk, ignore_errors=True)
+st_cl = sessions.conv("demo", "_style"); assert type(st_cl) is sessions.Claude  # a claude channel: Claude, as before
+r = routes.s_model({"model": "codex:default"}, st_cl); assert not isinstance(r, tuple), r  # switching to ChatGPT is allowed here
+sty = sessions.convs["demo:_style"]; assert type(sty) is codex.Codex
+sessions.convs.clear(); fresh_state(); providers.set("demo", "codex")
+sty = sessions.conv("demo", "_style"); assert type(sty) is codex.Codex  # a codex channel: its style chat is Codex
+started.clear(); sty.say("estude o estilo"); wait_idle(sty)
+roots = json.loads(next(x for x in started[-1].cmd if x.startswith("sandbox_workspace_write.writable_roots=")).split("=", 1)[1])
+assert sk in roots and os.path.isdir(sk), roots  # the skill's folder is writable and there before codex starts
+assert os.path.join(sk, "SKILL.md") not in started[-1].stdin_text  # no "read the skill" for a skill not written yet
+providers.set("demo", "claude"); shutil.rmtree(sk, ignore_errors=True); fresh_state(); sessions.convs.clear()
 # ---- the ChatGPT plan's usage, from Codex's session logs: the newest rate_limits wins, other limit ids are skipped
 codex.SESSIONS = os.path.join(T, "codex_sessions"); assert codex.load_limits() is None
 def rollout(day, name, *lines):

@@ -127,8 +127,19 @@ class Codex(sessions.Claude):
 
     def _skills(self):
         c = self.ch
-        return ([os.path.join(config.SKILLS, c["skill"], "SKILL.md")] if c.get("skill") else []) + \
+        own = os.path.join(config.SKILLS, c["skill"], "SKILL.md") if c.get("skill") else None
+        return ([own] if own and os.path.isfile(own) else []) + \
                [os.path.join(config.SKILLS, n, "SKILL.md") for n in (c.get("layout") != "generic" and automation.skills("shorts-quality") or [])]  # as Claude's _prompt
+        # (a new channel's own skill is missing until the end of its style chat, which writes it)
+
+    def _roots(self):
+        """Where codex may write: the channel, the deliveries, temp, and the channel's skill (the style chat writes it)."""
+        r = [self.ch["cwd"], config.ENTREGAS, tempfile.gettempdir()]
+        if self.ch.get("skill"):
+            sk = os.path.join(config.SKILLS, self.ch["skill"])
+            os.makedirs(sk, exist_ok=True)  # a writable root must exist; the style card reads SKILL.md, not the folder
+            r.append(sk)
+        return r
 
     def _turn(self, text):
         """Start one codex process for text; self.running is already True. Any failure ends the turn here, never stuck."""
@@ -141,7 +152,7 @@ class Codex(sessions.Claude):
             os.makedirs(config.LOGS, exist_ok=True)
             pos = os.path.getsize(err) if os.path.isfile(err) else 0
             with open(err, "a", encoding="utf-8") as fe:
-                p = subprocess.Popen(argv(self.session_id, self.model[6:], [self.ch["cwd"], config.ENTREGAS, tempfile.gettempdir()]),
+                p = subprocess.Popen(argv(self.session_id, self.model[6:], self._roots()),
                                      cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe,
                                      creationflags=sessions.NOWIN, text=True, encoding="utf-8", errors="replace")
         except Exception as e:  # codex missing, a key-needing provider, a bad cwd, a broken prompt

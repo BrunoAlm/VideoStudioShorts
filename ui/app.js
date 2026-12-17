@@ -14,8 +14,8 @@ const shortModel = m => (m || '').startsWith('codex:') ? m : (m || '').replace(/
 // the model select's value; a Codex model it does not list (from the channel's provider) gets its own option
 function setModel(m) {
   const v = shortModel(m) || 'opus', sel = $('#model'), st = cs();
-  // Analyses, Ideas, style/brand chats and brand channels are Claude only: no ChatGPT to pick there
-  sel.querySelector('optgroup').hidden = sel.querySelector('optgroup').disabled = !!st && (st.ch.kind === 'brand' || (st.ep || '')[0] === '_');
+  // Analyses, Ideas, the brand chat and brand channels are Claude only: no ChatGPT to pick there (sessions.claude_only)
+  sel.querySelector('optgroup').hidden = sel.querySelector('optgroup').disabled = !!st && (st.ch.kind === 'brand' || ((st.ep || '')[0] === '_' && st.ep !== '_style'));
   if (v.startsWith('codex:') && ![...sel.options].some(o => o.value === v)) sel.querySelector('optgroup').append(new Option(v.slice(6), v));
   sel.value = v;
   $('#effort').closest('label').hidden = v.startsWith('codex:');  // Codex takes no effort
