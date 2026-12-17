@@ -24,7 +24,7 @@ window.Simple = (() => {
     redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>', music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     up: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/>', first: '<path d="M6 5v14M18 6l-8 6 8 6z"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/>', pen: '<path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5z"/><path d="M13.5 7l3.5 3.5"/>',
-    arrow: '<path d="M5 19L19 5M10 5h9v9"/>', note: '<path d="M5 4h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 9h8M8 12.5h5"/>',
+    arrow: '<path d="M5 19L19 5M10 5h9v9"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fullOff: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>', note: '<path d="M5 4h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 9h8M8 12.5h5"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.5 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
@@ -271,7 +271,8 @@ window.Simple = (() => {
             <span class="sm-time"><b>00:00.0</b> / 00:00.0</span><span class="spacer"></span>
             <select class="sm-fmt" aria-label="Formato do vídeo">${Object.keys(META.formats).map(f => `<option value="${f}">${FMT[f]}</option>`).join('')}</select>
             <button class="ghost small" data-act="note" title="Marque este momento e diga ao Claude o que mudar (N)">${ic('note')}Nota</button>
-            <button class="ghost small" data-act="guides" aria-pressed="${guides}" title="Mostra onde os botões da rede social cobrem o vídeo">Área segura</button></div></div>
+            <button class="ghost small" data-act="guides" aria-pressed="${guides}" title="Mostra onde os botões da rede social cobrem o vídeo">Área segura</button>
+            <button class="ghost icon small sm-fullb" data-act="full" aria-pressed="false" aria-label="Tela cheia" title="Tela cheia: vídeo e notas (F)">${ic('full')}</button></div></div>
         <aside class="sm-side"><section class="sm-insp" aria-live="polite"></section><section class="sm-notes" hidden></section>
           <section class="sm-probs" hidden></section></aside></div>
       <div class="sm-tl"></div></div>`;
@@ -811,7 +812,7 @@ window.Simple = (() => {
       play, start: () => seek(0), undo: () => undo(false), redo: () => undo(true), music: guard(musicDialog), export: exportVideo,
       hide: () => commit({ changes: { [sel]: { hidden: !clipOf(sel)?.hidden } } }), del: () => tl.del(),
       note: () => startNote(), 'note-save': saveNote, 'note-cancel': endNote, 'notes-send': sendNotes,
-      'stroke-undo': () => { noting?.strokes.pop(); drawNote(); },
+      'stroke-undo': () => { noting?.strokes.pop(); drawNote(); }, full: () => full(),
       guides: () => { guides = !guides; t.setAttribute('aria-pressed', guides); send({ cmd: 'guides', on: guides }); },
       chat: () => { const off = !document.body.classList.contains('chat-off'); chatOff(off); t.setAttribute('aria-pressed', !off); } })[t.dataset.act]?.();
   });
@@ -847,7 +848,7 @@ window.Simple = (() => {
       s: () => tl.split() || say('Selecione um trecho e ponha o cursor no meio dele para cortar.'), S: () => keys.s(),
       Delete: () => tl.del(), Backspace: () => tl.del(), '+': () => tl.zoom(1.5), '=': () => tl.zoom(1.5), '-': () => tl.zoom(1 / 1.5),
       Escape: () => noting ? endNote() : pick(null), n: () => startNote(), N: () => startNote(),
-      i: () => mark('i'), I: () => mark('i'), o: () => mark('o'), O: () => mark('o'),
+      i: () => mark('i'), I: () => mark('i'), o: () => mark('o'), O: () => mark('o'), f: () => full(), F: () => full(),
     };
     if (e.altKey && k.toLowerCase() === 'x') { e.preventDefault(); return mark('x'); }
     if (mod && k.toLowerCase() === 'z') { e.preventDefault(); return undo(e.shiftKey); }
@@ -856,6 +857,18 @@ window.Simple = (() => {
     if (k === ' ' && e.target.closest('button')) e.target.blur();  // else the button's own click on keyup toggles play back
     e.preventDefault(); keys[k]();
   });
+
+  // full screen: the picture and the side panel (the note being written, the notes, the inspector) fill the screen,
+  // so drawing and notes work as before; the media bin and the timeline stay behind. Esc leaves.
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function full(on = !fsEl()?.matches('.sm-work')) {
+    const w = q('.sm-work'); if (!w) return;
+    if (on) (w.requestFullscreen || w.webkitRequestFullscreen)?.call(w)?.catch?.(() => say('O navegador não deixou abrir em tela cheia.', true));
+    else if (fsEl()?.matches('.sm-work')) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {});
+  }
+  const fullSync = () => { const b = q('.sm-fullb'); if (!b) return; const on = !!fsEl()?.matches('.sm-work');
+    b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', I18N.t(on ? 'Sair da tela cheia' : 'Tela cheia')); b.innerHTML = ic(on ? 'fullOff' : 'full'); };
+  document.addEventListener('fullscreenchange', fullSync); document.addEventListener('webkitfullscreenchange', fullSync);
 
   return { show, hide, onEvent, onExport, newBrand: () => guard(async () => { META = await get('/api/brands'); newBrandPage(); })() };
 })();

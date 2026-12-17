@@ -409,3 +409,13 @@ label.cs-item { cursor: pointer; }
 #sm-exp-tray .sm-exp-h { display: flex; align-items: center; gap: var(--s-2); }
 #sm-exp-tray strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sm-exp-tray progress { width: 100%; height: 6px; accent-color: var(--accent); }
+
+/* full screen (the button beside Área segura, or F): the picture and the side panel fill the screen, the media bin stays behind */
+.sm-work:fullscreen { width: 100vw; height: 100vh; background: var(--bg); grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 380px); grid-template-rows: minmax(0, 1fr); }
+.sm-work:fullscreen > .sm-bin { display: none; }
+.sm-work:fullscreen > .sm-side { grid-column: 2; grid-row: 1; border-top: 0; border-left: 1px solid var(--border); }
+.sm-work:fullscreen > .sm-stage { grid-column: 1; grid-row: 1; }
+@media (max-width: 700px) {
+  .sm-work:fullscreen { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .sm-work:fullscreen > .sm-side { grid-column: 1; grid-row: 2; max-height: 40vh; border-left: 0; border-top: 1px solid var(--border); }
+}
