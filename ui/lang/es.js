@@ -1529,6 +1529,8 @@
 "Fazer vídeos da minha empresa": "Hacer videos de mi empresa",
 "Vídeos da marca": "Videos de la marca",
 "Ajustes do canal: IA, conectores e skills": "Ajustes del canal: IA, conectores y skills",
+"Ir para a página inicial": "Ir a la página de inicio",
+"Video Studio: página inicial": "Video Studio: página de inicio",
 "Ajustes do projeto": "Ajustes del proyecto",
 "Armazenamento, IA, conectores e skills": "Almacenamiento, IA, conectores y skills",
 "Armazenamento de vídeos": "Almacenamiento de videos",

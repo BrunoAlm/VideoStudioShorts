@@ -874,6 +874,7 @@ function setTab(t) {
 $('#crumb-ch').onclick = () => setTab('episodes');
 $('#ed-back').onclick = () => setTab('studio');  // back to the page Revisar was opened from
 $('#go-entregas').onclick = () => show('entregas');
+$('#go-home').onclick = () => show('entregas');  // the app name at the top of the sidebar: back to the home page
 $('#go-overview').onclick = () => show('overview');
 $('#go-ideas').onclick = () => show('ideas');
 $('#go-setup').onclick = () => show('setup');

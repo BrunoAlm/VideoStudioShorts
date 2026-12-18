@@ -1564,6 +1564,8 @@
 "Fazer vídeos da minha empresa": "Make videos for my business",
 "Vídeos da marca": "Brand videos",
 "Ajustes do canal: IA, conectores e skills": "Channel settings: AI, connectors and skills",
+"Ir para a página inicial": "Go to the home page",
+"Video Studio: página inicial": "Video Studio: home page",
 "Ajustes do projeto": "Project settings",
 "Armazenamento, IA, conectores e skills": "Storage, AI, connectors and skills",
 "Armazenamento de vídeos": "Video storage",
