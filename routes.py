@@ -318,6 +318,26 @@ def post_engine_import(h):  # the one POST without a JSON body: it is the pack f
 def post_prefs(h, body, c): return config.save_prefs(body)
 
 
+@route(GET, "/api/storage")
+def get_storage(h, q): return channels.storage()
+
+
+@route(POST, "/api/storage")
+def post_storage(h, body, c):  # the generation folder of new channels and brands; existing projects stay where they are
+    try: config.set_generation_root(body.get("root"))
+    except (OSError, ValueError) as e: return {"error": str(e)}, 400
+    return channels.storage()
+
+
+@route(POST, "/api/channel_storage")
+def post_channel_storage(h, body, c):  # move one project, with all its files, to another base folder
+    import routes_brand  # late: it imports this module
+    if c and c.get("kind") == "brand" and routes_brand.EXPORTING.locked():
+        return {"error": "O projeto está trabalhando agora. Espere terminar para mover a pasta."}, 409
+    r, err = channels.relocate(str(body.get("ch", "")), body.get("root"))
+    return ({"error": err[0]}, err[1]) if err else r
+
+
 def busy():
     """Something an update would cut: a Claude or Codex turn, a YouTube upload or fetch, a brand video's export."""
     import routes_brand  # late: it imports this module

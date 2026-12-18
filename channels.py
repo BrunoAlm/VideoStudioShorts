@@ -56,14 +56,16 @@ def new_channel(name, refs, prompt):
         if any(c["name"].casefold() == name.casefold() and os.path.isdir(c["cwd"]) for c in config.CHANNELS): return None, ("Já existe um canal com esse nome.", 409)
         try: user = config.read_user_channels()
         except (OSError, ValueError): return None, ("Não consegui ler channels.json.", 500)
+        try: root = config.prepare_storage(config.generation_root())
+        except (OSError, ValueError) as e: return None, (str(e), 400)
         cid, n = base, 1
-        while cid in config.CH or os.path.exists(os.path.join(config.VIDEOS, cid)) or os.path.exists(os.path.join(config.SKILLS, cid + "-video")):
+        while cid in config.CH or os.path.lexists(os.path.join(root, cid)) or os.path.exists(os.path.join(config.SKILLS, cid + "-video")):
             n += 1; cid = f"{base}_{n}"
         words = [w for w in base.split("_") if w]
         lines = [l.strip() for l in refs.splitlines() if l.strip()]
         c = {"id": cid, "name": name, "mono": (words[0][0] + words[1][0] if len(words) > 1 else words[0][:2]).upper(),
              "about": prompt.splitlines()[0][:80] if prompt else "Estilo a partir de referências", "skill": cid + "-video",
-             "cwd": os.path.join(config.VIDEOS, cid), "layout": "generic", "created": time.strftime("%Y-%m-%d %H:%M")}
+             "cwd": os.path.join(root, cid), "storage_root": root, "layout": "generic", "created": time.strftime("%Y-%m-%d %H:%M")}
         st = os.path.join(c["cwd"], "_style")
         os.makedirs(st)
         with open(os.path.join(st, "refs.txt"), "w", encoding="utf-8") as f: f.write("".join(l + "\n" for l in lines))
@@ -146,8 +148,9 @@ def delete_channel(cid):
         # a skill other channels still use (every brand shares brand-video) stays
         shared = any(x["id"] != cid and x.get("skill") == c.get("skill") for x in config.CHANNELS)
         try:
-            for d, root in ((c["cwd"], config.VIDEOS), *(() if shared else ((os.path.join(config.SKILLS, c["skill"]), config.SKILLS),))):
-                if os.path.isdir(d) and os.path.realpath(d).startswith(os.path.realpath(root) + os.sep): recycle(d)
+            if os.path.isdir(c["cwd"]) and config.managed_cwd(c): recycle(c["cwd"])
+            d = os.path.join(config.SKILLS, c["skill"])
+            if not shared and os.path.isdir(d) and os.path.realpath(d).startswith(os.path.realpath(config.SKILLS) + os.sep): recycle(d)
         except OSError: return "Não consegui mover a pasta para a Lixeira. Feche o que estiver usando ela.", 409
         with open(config.CHJSON, "w", encoding="utf-8") as f: json.dump([u for u in user if not (isinstance(u, dict) and u.get("id") == cid)], f, ensure_ascii=False, indent=1)
         config.CHANNELS[:] = [x for x in config.CHANNELS if x["id"] != cid]; config.CH.pop(cid, None)
@@ -155,6 +158,52 @@ def delete_channel(cid):
         if any(k.split(":")[0] == cid for k in m):
             with open(sessions.EPCONV, "w", encoding="utf-8") as f: json.dump({k: v for k, v in m.items() if k.split(":")[0] != cid}, f, indent=1)
     return None
+
+
+def storage():
+    """The generation folder for new projects and the folder of every project made in the app."""
+    try: user = {u.get("id") for u in config.read_user_channels() if isinstance(u, dict)}
+    except (OSError, ValueError): user = set()
+    return {"root": config.generation_root(), "defaultRoot": os.path.realpath(config.VIDEOS),
+            "channels": {c["id"]: c["cwd"] for c in config.CHANNELS if c["id"] in user and config.managed_cwd(c)}}
+
+
+def relocate(cid, value):
+    """Move a project made in the app, with every file it has, to <value>/<id>. Returns ({"path"}, None) or (None, (error, status))."""
+    with sessions.CONVS:
+        try: user = config.read_user_channels()
+        except (OSError, ValueError): return None, ("Não consegui ler channels.json.", 500)
+        c, mine = config.CH.get(cid), next((u for u in user if isinstance(u, dict) and u.get("id") == cid), None)
+        if not c or not mine: return None, ("Projeto não encontrado.", 404)
+        if not config.managed_cwd(c) or not os.path.isdir(c["cwd"]): return None, ("Pasta do projeto inválida.", 400)
+        try: root = config.storage_root(value)
+        except ValueError as e: return None, (str(e), 400)
+        old, dest = os.path.realpath(c["cwd"]), os.path.join(root, cid)
+        if os.path.normcase(old) == os.path.normcase(os.path.realpath(dest)): return {"path": old}, None
+        if os.path.lexists(dest): return None, ("Já existe uma pasta com esse nome no destino.", 409)
+        mine_convs = [k for k in sessions.convs if k.split(":")[0] == cid]
+        if any(sessions.convs[k].running or sessions.convs[k].pending or sessions.convs[k].shells for k in mine_convs) \
+                or (RUNS.get(cid) or {}).get("code", 0) is None \
+                or any(k.split(":")[0] == cid and u.get("running") for k, u in episodes.UPLOADS.items()):
+            return None, ("O projeto está trabalhando agora. Espere terminar para mover a pasta.", 409)
+        try: config.prepare_storage(root)
+        except (OSError, ValueError) as e: return None, (str(e), 400)
+        for k in mine_convs:  # an idle process keeps the old folder open; the chat comes back from its saved session
+            s = sessions.convs.pop(k)
+            if s.alive(): s.proc.terminate(); s.proc.wait(10)
+        copied = False
+        try: os.rename(old, dest)
+        except OSError:  # another drive: copy first; the old folder goes only once the project points to the copy
+            try: shutil.copytree(old, dest, symlinks=True); copied = True
+            except OSError:
+                shutil.rmtree(dest, ignore_errors=True)  # only the half copy: the original is untouched
+                return None, ("Não consegui mover a pasta. Feche o que estiver usando ela e tente de novo.", 409)
+        history = [h for h in mine.get("storage_history", []) if isinstance(h, str)][-9:] + [old]
+        change = {"cwd": dest, "storage_root": root, "storage_history": history}
+        mine.update(change); c.update(change)
+        with open(config.CHJSON, "w", encoding="utf-8") as f: json.dump(user, f, ensure_ascii=False, indent=1)
+        if copied: shutil.rmtree(old, ignore_errors=True)
+    return {"path": dest}, None
 
 
 def import_engine(path, overwrite=False):
@@ -177,20 +226,23 @@ def import_engine(path, overwrite=False):
                 or not re.fullmatch(r"[\w][\w ()&'!,.+-]{0,39}", name) or name.endswith("."):
             return None, ("engine.json precisa de id, name e skill válidos.", 400)
         if f"{top}skill/SKILL.md" not in names: return None, ("Falta skill/SKILL.md no pacote.", 400)
-        dest = {"skill/": os.path.join(config.SKILLS, skill), "engine/": os.path.join(config.VIDEOS, cid)}
-        files = []
-        for n in names:
-            rel = n[len(top):]
-            d = next((d for p, d in dest.items() if rel.startswith(p)), None)
-            if d is None: continue
-            out = os.path.realpath(os.path.join(d, rel.split("/", 1)[1]))
-            if not out.startswith(os.path.realpath(d) + os.sep): return None, (f"Caminho inválido no pacote: {n}", 400)
-            files.append((n, out))
         with sessions.CONVS:
             try: user = config.read_user_channels()
             except (OSError, ValueError): return None, ("Não consegui ler channels.json.", 500)
             mine = next((c for c in user if isinstance(c, dict) and c.get("id") == cid), None)
             if cid in config.CH and not mine: return None, (f'"{cid}" já é um canal deste app.', 409)
+            if mine and not config.managed_cwd(mine): return None, ("Pasta do canal inválida.", 400)
+            try: root = config.prepare_storage(mine.get("storage_root", os.path.dirname(mine["cwd"])) if mine else config.generation_root())
+            except (OSError, ValueError) as e: return None, (str(e), 400)
+            dest = {"skill/": os.path.join(config.SKILLS, skill), "engine/": mine["cwd"] if mine else os.path.join(root, cid)}
+            files = []
+            for n in names:
+                rel = n[len(top):]
+                d = next((d for p, d in dest.items() if rel.startswith(p)), None)
+                if d is None: continue
+                out = os.path.realpath(os.path.join(d, rel.split("/", 1)[1]))
+                if not out.startswith(os.path.realpath(d) + os.sep): return None, (f"Caminho inválido no pacote: {n}", 400)
+                files.append((n, out))
             if any(c["name"].casefold() == name.casefold() and c["id"] != cid for c in config.CHANNELS): return None, ("Já existe um canal com esse nome.", 409)
             if (mine or any(os.path.exists(d) for d in dest.values())) and not overwrite:
                 return None, ({"exists": name, "version": (mine or {}).get("engine", "")}, 409)
@@ -203,6 +255,8 @@ def import_engine(path, overwrite=False):
                  "about": str(m.get("about") or "")[:80], "skill": skill, "cwd": dest["engine/"], "layout": "generic",
                  "engine": str(m.get("version") or "")[:20], "needs": m.get("needs") if isinstance(m.get("needs"), dict) else {},
                  "commands": commands_of(m), "created": (mine or {}).get("created") or time.strftime("%Y-%m-%d %H:%M")}
+            if mine and "storage_history" in mine: c["storage_history"] = mine["storage_history"]
+            if not mine or "storage_root" in mine: c["storage_root"] = root
             with open(config.CHJSON, "w", encoding="utf-8") as f:
                 json.dump([c if x is mine else x for x in user] + ([] if mine else [c]), f, ensure_ascii=False, indent=1)
             if cid in config.CH: config.CH[cid].update(c)

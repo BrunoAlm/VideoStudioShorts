@@ -83,8 +83,9 @@ print("STILLS_OK")
 # "+ New channel": a generic channel under videos/, its style study in "<id>:_style"
 with tempfile.TemporaryDirectory() as tmp:
     b = demo(os.path.join(tmp, "videos", "space_facts"), "space", "Space Facts")  # a channel that was there before
-    keep = (config.VIDEOS, config.CHJSON, config.SKILLS, list(config.CHANNELS), dict(config.CH))
+    keep = (config.VIDEOS, config.CHJSON, config.SKILLS, list(config.CHANNELS), dict(config.CH), config.PREFS)
     config.VIDEOS, config.CHJSON, config.SKILLS = os.path.join(tmp, "videos"), os.path.join(tmp, "channels.json"), os.path.join(tmp, "skills")
+    config.PREFS = os.path.join(tmp, "prefs.json")  # the user's own generation folder is not this test's
     os.makedirs(config.VIDEOS)
     said = []
     sessions.conv = lambda ch, ep: type("Conv", (), {"say": staticmethod(lambda m: said.append((ch, ep, m)))})()
@@ -130,7 +131,7 @@ with tempfile.TemporaryDirectory() as tmp:
     config.CHANNELS[:], config.CH = keep[3], dict(keep[4]); config.load_user_channels()
     assert [x["id"] for x in config.CHANNELS[len(keep[3]):]] == ["contos_rapidos", "contos_rapidos_2"]
     srv.shutdown(); srv.server_close()
-    config.VIDEOS, config.CHJSON, config.SKILLS, config.CHANNELS[:], config.CH = keep[:3] + (keep[3], keep[4]); drop(b)
+    config.VIDEOS, config.CHJSON, config.SKILLS, config.CHANNELS[:], config.CH, config.PREFS = keep[:3] + (keep[3], keep[4], keep[5]); drop(b)
 print("CHANNEL_NEW_OK")
 
 # phone access: a non-loopback client needs a Tailscale address and the token; the token link sets a cookie

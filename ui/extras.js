@@ -486,10 +486,14 @@ const TOOL_L = {  // name, what it does, button, official page
   codex: ['ChatGPT (Codex)', 'O Codex da sua conta ChatGPT conversa no lugar do Claude nos canais e episódios que o usam.', '', 'https://developers.openai.com/codex/cli'],
   ytdlp: ['yt-dlp (opcional)', 'Baixa vídeos de referência quando você cola um link no chat.', 'Instalar', 'https://github.com/yt-dlp/yt-dlp#installation'],
 };
-let SETUP = null, setupPoll = 0;
+let SETUP = null, setupPoll = 0, setupStorage = null, storageDraft = null, storageSaving = false, storageMessage = '', storageError = false;
 const setupMiss = s => s.tools.filter(t => t.need && !t.ok).length + s.channels.reduce((a, c) => a + c.programs.filter(p => !p.ok).length + c.keys.filter(k => !k.ok).length, 0);
 async function setupCheck(open = false, fresh = false) {  // boot: the red dot, and the page itself when something is missing
-  try { SETUP = await (await fetch('/api/setup' + (fresh ? '?fresh=1' : ''))).json(); } catch { return; }
+  try {
+    const [s, storage] = await Promise.all([fetch('/api/setup' + (fresh ? '?fresh=1' : '')).then(r => r.json()), fetch('/api/storage').then(r => r.ok ? r.json() : null).catch(() => null)]);
+    SETUP = s;
+    if (storage) setupStorage = storage;
+  } catch { return; }
   const miss = setupMiss(SETUP);
   $('#setup-badge').className = 'badge' + (miss ? ' wait' : ''); $('#setup-badge').textContent = miss || '';
   $('#setup-badge').title = miss ? I18N.t(`${miss} coisa${miss > 1 ? 's' : ''} faltando neste PC`) : '';
@@ -520,6 +524,21 @@ function howTo(s, { fix = '', url = '', readme = '', hint = '', label = 'Instala
   ].filter(Boolean);
   return `<div class="howto"><p>${I18N.t('Como resolver')}</p><ol>${steps.join('')}</ol></div>`;
 }
+function storagePanel() {
+  if (!setupStorage) return '';
+  const projects = DATA.channels.filter(c => setupStorage.channels[c.id]);
+  return `<section class="panel setup-storage"><h3>${I18N.t('Armazenamento de vídeos')}</h3>
+    <p class="cs-note">${I18N.t('Pasta base para novos canais e marcas. Cada projeto terá sua própria subpasta.')}</p>
+    <form class="setup-storage-form">
+      <label class="cs-note" for="setup-storage-root">${I18N.t('Pasta de geração padrão')}</label>
+      <div class="cs-row"><input type="text" id="setup-storage-root" name="root" value="${esc(storageDraft ?? setupStorage.root)}" autocomplete="off" spellcheck="false" required${storageSaving ? ' disabled' : ''}>
+        <button class="small"${storageSaving ? ' disabled' : ''}>${I18N.t('Salvar')}</button></div>
+      <button type="button" class="link small" data-go="storage-default"${storageSaving ? ' disabled' : ''}>${I18N.t('Usar pasta padrão do app')}</button>
+      <p class="cs-note${storageError ? ' cs-err' : ''}" role="status">${esc(storageMessage)}</p>
+    </form>
+    ${projects.length ? `<div class="setup-storage-projects"><h4>${I18N.t('Projetos existentes')}</h4>
+      ${projects.map(c => `<div class="cs-item"><span><strong>${esc(c.name)}</strong><code class="cs-path">${esc(setupStorage.channels[c.id])}</code></span><button class="small" data-storage-project="${esc(c.id)}">${I18N.t('Alterar pasta')}</button></div>`).join('')}</div>` : ''}</section>`;
+}
 function setupDraw() {
   const s = SETUP, box = $('#setup'); if (!s) return;
   const anyMp4 = DATA.channels.some(c => c.episodes.some(e => e.files.some(f => f.name.endsWith('.mp4'))));
@@ -542,6 +561,7 @@ function setupDraw() {
       <small>${I18N.t(miss ? 'Cada item em vermelho mostra como resolver, passo a passo.' : 'Programas, login e chaves de todos os canais estão no lugar.')}</small></span>
       <button class="small" data-go="recheck">${I18N.t('Verificar de novo')}</button></div>
     ${s.winget ? '' : `<p class="nf-err">${I18N.t('Falta o winget (o instalador do Windows). Instale "App Installer" pela Microsoft Store e volte aqui.')}</p>`}
+    ${storagePanel()}
     <details class="panel"${nFirst < first.length ? ' open' : ''}><summary><h3>${I18N.t(nFirst < first.length ? 'Primeiros passos' : 'Primeiros passos concluídos')}<span class="count${nFirst < first.length ? '' : ' done'}">${I18N.t(`${nFirst} de ${first.length}`)}</span></h3></summary>
       <ol class="setup-list">${first.map(([ok, n, d, a]) => setupLine(ok, I18N.t(n), I18N.t(d), a)).join('')}</ol></details>
     <section class="panel"><h3>${I18N.t('Programas deste PC')}</h3>
@@ -568,12 +588,36 @@ $('#setup').addEventListener('click', async e => {
   if (go === 'ch') show(ch.id);
   if (go === 'yt') setupDlg(ch);
   if (go === 'recheck') { b.disabled = true; await setupCheck(false, true); }
+  if (go === 'storage-default') { const input = $('#setup-storage-root'); input.value = setupStorage.defaultRoot; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); }
+  if (b.dataset.storageProject) window.ChannelSettings.open(b.dataset.storageProject);
   if (b.dataset.readme) post('/api/setup/readme', { ch: b.dataset.readme });
   if (b.dataset.fix) { b.disabled = true; await post('/api/setup/fix', { step: b.dataset.fix }); setupCheck(false, b.dataset.fix === 'login'); }
   if (b.dataset.unkey) { await post('/api/setup/key', { name: b.dataset.unkey, value: '' }); setupCheck(); }
 });
+$('#setup').addEventListener('input', e => {
+  if (!e.target.matches('#setup-storage-root')) return;
+  storageDraft = e.target.value;
+  storageMessage = ''; storageError = false;
+  const status = e.target.form.querySelector('[role="status"]');
+  status.textContent = ''; status.classList.remove('cs-err');
+});
 $('#setup').addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.matches('.setup-storage-form')) {
+    if (storageSaving) return;
+    const root = e.target.elements.root.value.trim().replace(/^"(.*)"$/, '$1');
+    if (!root) return;
+    storageDraft = root; storageSaving = true; storageError = false;
+    storageMessage = I18N.t('Salvando pasta de geração…'); setupDraw();
+    try {
+      const r = await post('/api/storage', { root }), data = await r.json();
+      if (!r.ok) throw new Error(data.error || I18N.t('Não salvou a pasta.'));
+      setupStorage = data; storageDraft = null;
+      storageMessage = I18N.t('Pasta de geração salva.');
+    } catch (err) { storageMessage = err.message; storageError = true; }
+    finally { storageSaving = false; if (cur === 'setup') setupDraw(); }
+    return;
+  }
   const f = e.target.closest('.setup-key'), v = f.v.value.trim(); if (!v) return;
   const r = await post('/api/setup/key', { name: f.dataset.key, value: v }).catch(() => null);
   if (!r?.ok) return $('#setup .setup-err').textContent = I18N.t('Não salvou a chave.');

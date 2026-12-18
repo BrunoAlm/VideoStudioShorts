@@ -1,5 +1,4 @@
-// "Ajustes" of one channel or brand: which AI runs its conversations, the connectors (MCP servers) it may use and
-// the extra skills from the store. Opened from the chat menu or a brand's home; every change is saved at once.
+// "Ajustes" of one channel or brand: storage, AI, connectors (MCP servers) and extra skills from the store.
 'use strict';
 window.ChannelSettings = (() => {
   let ch = null;
@@ -16,20 +15,73 @@ window.ChannelSettings = (() => {
       dlg = document.createElement('dialog'); dlg.id = 'chset'; document.body.append(dlg);
       dlg.addEventListener('change', e => change(e.target));
       dlg.addEventListener('click', e => click(e.target));
+      dlg.addEventListener('input', e => { if (e.target.matches('[name="storage-root"]')) previewStorage(e.target.form); });
+      dlg.addEventListener('submit', e => { if (e.target.matches('.cs-storage')) { e.preventDefault(); moveStorage(e.target); } });
     }
     dlg.innerHTML = `<div class="dlg-head"><strong>Ajustes de ${esc(c?.name || '')}</strong><button class="ghost icon small" data-close aria-label="Fechar">✕</button></div>
       <div class="cs-body"><p class="none loading">Carregando…</p></div>`;
     if (!dlg.open) dlg.showModal();
     try {
-      const [p, k, s] = await Promise.all([get('/api/providers'), get('/api/connectors?ch=' + encodeURIComponent(id)), get('/api/store?ch=' + encodeURIComponent(id))]);
-      paint(p, k.connectors, s);
+      const [p, k, s, storage] = await Promise.all([get('/api/providers'), get('/api/connectors?ch=' + encodeURIComponent(id)), get('/api/store?ch=' + encodeURIComponent(id)), get('/api/storage')]);
+      paint(p, k.connectors, s, storage);
     } catch (e) { dlg.querySelector('.cs-body').innerHTML = `<p class="cs-err">${esc(e.message)}</p>`; }
   }
 
-  function paint(p, conns, store) {
+  function cleanPath(value) { return value.trim().replace(/^"(.*)"$/, '$1'); }
+  function parentPath(path) {
+    const parent = path.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]+$/, '');
+    return /^[A-Za-z]:$/.test(parent) ? parent + '\\' : parent || '/';
+  }
+  function destination(root, id) {
+    root = cleanPath(root);
+    if (!root) return '';
+    const sep = /^[A-Za-z]:|\\/.test(root) ? '\\' : '/';
+    if (sep === '\\') root = root.replace(/\//g, '\\');
+    return root.replace(/[\\/]+$/, '') + sep + id;
+  }
+  function previewStorage(form) {
+    const dest = destination(form.elements['storage-root'].value, ch);
+    form.querySelector('output').textContent = dest;
+    form.querySelector('button').disabled = !dest || dest === form.dataset.path;
+    return dest;
+  }
+  async function moveStorage(form) {
+    const dest = previewStorage(form), root = cleanPath(form.elements['storage-root'].value);
+    if (!dest || dest === form.dataset.path || !confirm(I18N.t('Mover o projeto e todos os seus arquivos para esta pasta?') + '\n\n' + dest)) return;
+    const status = form.querySelector('[role="status"]');
+    const controls = [...d().querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')];
+    controls.forEach(el => el.disabled = true);
+    const preventClose = e => e.preventDefault();
+    d().addEventListener('cancel', preventClose);
+    status.classList.remove('cs-err');
+    status.textContent = I18N.t('Movendo arquivos do projeto…');
+    try {
+      await send('/api/channel_storage', { root });
+      location.reload();
+    } catch (e) {
+      status.textContent = e.message;
+      status.classList.add('cs-err');
+      controls.forEach(el => el.disabled = false);
+      d().removeEventListener('cancel', preventClose);
+    }
+  }
+  function storageSection(storage) {
+    const path = storage.channels[ch];
+    if (!path) return '';
+    return `<section><h3>Armazenamento de vídeos</h3>
+      <p class="cs-note">Pasta atual do projeto</p><code class="cs-path">${esc(path)}</code>
+      <p class="cs-note">Escolha uma pasta base. O projeto inteiro, incluindo os vídeos já gerados, será movido para uma subpasta com o nome abaixo.</p>
+      <form class="cs-storage" data-path="${esc(path)}">
+        <label class="cs-note" for="cs-storage-root">Nova pasta base</label>
+        <input type="text" id="cs-storage-root" name="storage-root" value="${esc(parentPath(path))}" autocomplete="off" spellcheck="false" required>
+        <span class="cs-note">Pasta de destino</span><output class="cs-path">${esc(path)}</output>
+        <div class="cs-row"><button type="submit" class="small" disabled>Mover projeto</button></div><p class="cs-note" role="status"></p>
+      </form></section>`;
+  }
+  function paint(p, conns, store, storage) {
     const mine = p.channels[ch] || { provider: 'claude' }, P = p.providers[mine.provider];
     const models = P.models.filter(m => mine.provider !== 'claude');
-    d().querySelector('.cs-body').innerHTML = `
+    d().querySelector('.cs-body').innerHTML = `${storageSection(storage)}
       <section><h3>Inteligência artificial</h3>
         <p class="cs-note">Serviço padrão para as novas conversas do canal. Claude e ChatGPT (Codex) usam suas assinaturas. Os demais usam a chave de cada serviço, colocada em Configuração.</p>
         <div class="cs-row"><select data-cs="provider" aria-label="Serviço de IA">${Object.entries(p.providers).map(([id, x]) =>

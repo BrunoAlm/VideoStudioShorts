@@ -316,6 +316,18 @@ dialog:is(#sm-dlg, #chset)[open] { transition: opacity 180ms var(--ease-out), tr
 .cs-warn { margin: 0; color: var(--warn); font-size: var(--fs-sm); }
 .cs-err { margin: var(--s-4) 0 0; color: var(--danger); font-size: var(--fs-sm); }
 .cs-row { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.cs-storage, .setup-storage-form { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.cs-storage input, .setup-storage-form input { width: 100%; min-width: 0; }
+.cs-path { display: block; overflow-wrap: anywhere; font-size: var(--fs-meta); color: var(--text-dim); }
+.cs-storage [role="status"]:empty, .setup-storage-form [role="status"]:empty { display: none; }
+.setup-storage { padding: 16px; }
+.setup-storage h3 { margin: 0 0 6px; }
+.setup-storage-form { margin-top: var(--s-3); }
+.setup-storage-form .cs-row input { flex: 1; width: auto; }
+.setup-storage-form > button { align-self: flex-start; }
+.setup-storage-projects { border-top: 1px solid var(--border); margin-top: var(--s-4); padding-top: var(--s-3); }
+.setup-storage-projects h4 { font-size: var(--fs-sm); font-weight: 600; margin: 0; }
+.setup-storage-projects .cs-item + .cs-item { border-top: 1px solid var(--border); }
 .cs-item { display: flex; align-items: center; gap: var(--s-3); padding: 8px 0; cursor: default; }
 label.cs-item { cursor: pointer; }
 .cs-item > span { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }

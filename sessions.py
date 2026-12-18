@@ -520,6 +520,7 @@ class Claude:
         """Continue a conversation started elsewhere (terminal, desktop app) in this channel."""
         cwd, msgs = history(sid)
         if not cwd: return False
+        cwd = config.remap_storage_path(self.ch, cwd)  # saved before the project's folder was moved
         self.reset()
         self.session_id, self.cwd, self.fork = sid, cwd, fork
         self.emit(ev="attached", cwd=cwd)

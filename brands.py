@@ -62,13 +62,15 @@ def new(name, about="", handle=""):
         if any(c["name"].casefold() == name.casefold() and os.path.isdir(c["cwd"]) for c in config.CHANNELS): return None, ("Já existe uma marca ou canal com esse nome.", 409)
         try: user = config.read_user_channels()
         except (OSError, ValueError): return None, ("Não consegui ler channels.json.", 500)
+        try: root = config.prepare_storage(config.generation_root())
+        except (OSError, ValueError) as e: return None, (str(e), 400)
         cid, n = base, 1
-        while cid in config.CH or os.path.exists(os.path.join(config.VIDEOS, cid)):
+        while cid in config.CH or os.path.lexists(os.path.join(root, cid)):
             n += 1; cid = f"{base}_{n}"
         words = [w for w in base.split("_") if w]
         c = {"id": cid, "name": name, "mono": (words[0][0] + words[1][0] if len(words) > 1 else words[0][:2]).upper(),
-             "about": str(about or "")[:80], "skill": SKILL, "kind": "brand", "cwd": os.path.join(config.VIDEOS, cid),
-             "layout": "generic", "created": time.strftime("%Y-%m-%d %H:%M")}
+             "about": str(about or "")[:80], "skill": SKILL, "kind": "brand", "cwd": os.path.join(root, cid),
+             "storage_root": root, "layout": "generic", "created": time.strftime("%Y-%m-%d %H:%M")}
         os.makedirs(os.path.join(c["cwd"], KIT, "media"))
         _write(os.path.join(kit_dir(c), "brand.json"), clean_kit({"name": name, "about": about, "handle": handle}))
         with open(config.CHJSON, "w", encoding="utf-8") as f: json.dump([*user, c], f, ensure_ascii=False, indent=1)

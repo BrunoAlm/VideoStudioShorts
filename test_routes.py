@@ -70,6 +70,9 @@ assert st["models"]["demo:fox"] == "codex:gpt-5.5" and st["conversationProviders
 assert "demo" not in st["channelProviders"]  # per-chat selection is not a channel-wide change
 os.remove(sessions.AGENTS)
 assert "lang" in expect(200, "/api/prefs")
+storage = expect(200, "/api/storage")
+assert os.path.normcase(storage["root"]) == os.path.normcase(config.VIDEOS)
+assert os.path.normcase(storage["defaultRoot"]) == os.path.normcase(config.VIDEOS)
 assert {t["id"] for t in expect(200, "/api/setup?fresh=1")["tools"]} == {"claude", "login", "ffmpeg", "ytdlp"}
 assert isinstance(expect(200, "/api/conversations"), list)
 assert "demo" in expect(200, "/api/status")
@@ -124,6 +127,8 @@ hit.add(("GET", "/events"))
 
 # ---------- POST: the app itself
 assert expect(200, "/api/prefs", {"lang": "en", "bogus": 1}) == {"lang": "en"}
+assert os.path.normcase(expect(200, "/api/storage", {"root": config.VIDEOS})["root"]) == os.path.normcase(config.VIDEOS)
+expect(404, "/api/channel_storage", {"ch": "nope", "root": config.VIDEOS})
 updater.latest_release = lambda timeout=8: updater.VERSION  # no GitHub here: the newest release is this one
 u = expect(200, "/api/update?refresh=1")
 assert u["version"] == updater.VERSION and u["latest"] is None and not u["auto"] and not u["busy"], u

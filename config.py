@@ -4,7 +4,7 @@ It imports no module that reads it (episodes, sessions, routes...), so every one
 """
 import editor, system
 import urllib.request
-import ipaddress, json, os, re
+import ipaddress, json, os, re, tempfile, threading
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 UI = os.path.join(ROOT, "ui")
@@ -57,6 +57,76 @@ def load_prefs():
     return p
 
 
+PREFS_LOCK = threading.RLock()
+
+
+def within(path, root):
+    """True when a canonical path is the root itself or a child of it, including Windows drive boundaries."""
+    path, root = (os.path.normcase(os.path.realpath(p)) for p in (path, root))
+    try: return os.path.commonpath((path, root)) == root
+    except ValueError: return False
+
+
+def generation_root():
+    """Folder for new channels and brands. Each existing project's cwd is saved separately."""
+    root = load_prefs().get("generation_root")
+    return os.path.realpath(root) if isinstance(root, str) and os.path.isabs(root) else os.path.realpath(VIDEOS)
+
+
+def storage_root(value):
+    """Validate a parent directory without creating files; the default videos directory is allowed inside the app."""
+    if not isinstance(value, str) or not value.strip() or not os.path.isabs(value) or "\0" in value:
+        raise ValueError("Escolha um caminho absoluto para uma pasta.")
+    root = os.path.realpath(value)
+    if os.path.normcase(root) != os.path.normcase(os.path.realpath(VIDEOS)) and (within(root, ROOT) or within(ROOT, root)):
+        raise ValueError("Escolha uma pasta fora dos arquivos do aplicativo.")
+    for protected in (SKILLS, ENTREGAS, LOGS, SFX):
+        if within(root, protected): raise ValueError("Escolha uma pasta fora dos arquivos do aplicativo.")
+    if any(within(root, c["cwd"]) for c in CHANNELS):
+        raise ValueError("A pasta deve ficar fora das pastas dos canais e marcas.")
+    return root
+
+
+def prepare_storage(value):
+    root = storage_root(value)
+    os.makedirs(root, exist_ok=True)
+    # Test the directory itself, not only its permissions flag (which is not reliable on Windows).
+    with tempfile.TemporaryFile(dir=root): pass
+    return root
+
+
+def _write_prefs(p):
+    with open(PREFS + ".tmp", "w", encoding="utf-8") as f: json.dump(p, f, ensure_ascii=False)
+    os.replace(PREFS + ".tmp", PREFS)
+
+
+def set_generation_root(value):
+    with PREFS_LOCK:
+        root = prepare_storage(value)
+        p = load_prefs(); p["generation_root"] = root; _write_prefs(p)
+        return root
+
+
+def managed_cwd(c):
+    """The app may manage its old videos children or an explicitly registered custom root/<channel id>."""
+    cwd, root = c["cwd"], c.get("storage_root")
+    if not os.path.isabs(cwd): return False
+    if root is None: return within(cwd, VIDEOS) and os.path.normcase(os.path.realpath(cwd)) != os.path.normcase(os.path.realpath(VIDEOS))
+    if not isinstance(root, str) or not os.path.isabs(root): return False
+    try: root = storage_root(root)
+    except ValueError: return False
+    expected = os.path.normcase(os.path.join(root, c["id"]))
+    return os.path.normcase(os.path.abspath(cwd)) == expected and os.path.normcase(os.path.realpath(cwd)) == expected
+
+
+def remap_storage_path(c, path):
+    """A saved conversation can name an earlier root after the channel's folder was relocated."""
+    for old in c.get("storage_history", []):
+        if isinstance(old, str) and os.path.isabs(old) and within(path, old):
+            return os.path.normpath(os.path.join(c["cwd"], os.path.relpath(path, old)))
+    return path
+
+
 def L(pt, en, es):
     """A message the app sends in the user's name, in the UI language."""
     return {"en": en, "es": es}.get(load_prefs().get("lang"), pt)
@@ -64,11 +134,12 @@ def L(pt, en, es):
 
 def save_prefs(body):
     """Merge the known keys only: lang (one of LANGS) and order (channel ids)."""
-    p = load_prefs()
-    if body.get("lang") in LANGS: p["lang"] = body["lang"]
-    if isinstance(body.get("order"), list): p["order"] = [str(x) for x in body["order"]][:200]
-    with open(PREFS, "w", encoding="utf-8") as f: json.dump(p, f, ensure_ascii=False)
-    return p
+    with PREFS_LOCK:
+        p = load_prefs()
+        if body.get("lang") in LANGS: p["lang"] = body["lang"]
+        if isinstance(body.get("order"), list): p["order"] = [str(x) for x in body["order"]][:200]
+        _write_prefs(p)
+        return p
 
 
 KEYS = os.path.join(ROOT, "keys.json")  # API keys typed on the Configuração page, {NAME: value}; user data, kept out of git, packs and the installer
@@ -113,11 +184,10 @@ def load_user_channels():
     """Add the app-made channels to CHANNELS: generic layout, root inside videos/."""
     try: user = read_user_channels()
     except (OSError, ValueError): return
-    videos = os.path.realpath(VIDEOS) + os.sep
     for c in user:
         if isinstance(c, dict) and re.fullmatch(r"[a-z0-9][a-z0-9_]*", str(c.get("id", ""))) and c["id"] not in CH \
                 and all(isinstance(c.get(k), str) for k in ("name", "mono", "about", "skill", "cwd")) \
-                and os.path.realpath(c["cwd"]).startswith(videos):
+                and managed_cwd(c):
             c = {**c, "layout": "generic"}
             CHANNELS.append(c); CH[c["id"]] = c
 
