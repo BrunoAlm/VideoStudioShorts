@@ -2,7 +2,7 @@
 """
 import config, episodes, analytics, channels, automation, sessions, pcsetup, system, codex, updater
 import editor, youtube
-import brands, project, render, strips
+import brands, project, render, strips, providers
 import hashlib, json, os, queue, re, shutil, subprocess, tempfile, threading, time, webbrowser
 from urllib.parse import quote
 
@@ -43,9 +43,28 @@ def in_episode(fn):
 
 @route(GET, "/api/state")
 def get_state(h, q):
+    models, conversation_providers = {}, {}
+    with sessions.CONVS:
+        channel_providers = providers.channel_settings()
+        for key, agent in sessions.agents_all().items():
+            ch, _, ep = key.partition(":")
+            c = config.CH.get(ch)
+            if not c or not isinstance(agent, dict): continue
+            runtime = agent.get("runtime")
+            if runtime == "codex" and not sessions.claude_only(c, ep):
+                conversation_providers[key] = "codex"
+                if agent.get("model"): models[key] = "codex:" + agent["model"]
+            elif runtime == "claude":
+                p = channel_providers.get(ch, {}).get("provider", "claude")
+                conversation_providers[key] = p if p != "codex" else "claude"
+                if agent.get("model"): models[key] = agent["model"]
+        for key, s in sessions.convs.items():
+            models[key] = s.model
+            conversation_providers[key] = s._prov()["provider"]
+        efforts = {k: s.effort for k, s in sessions.convs.items()}
     return {"stages": [{"id": i, "label": l, "gate": g, "desc": d} for i, l, g, d in config.STAGES],
             "channels": channels.channels_state(),
-            "models": {k: s.model for k, s in sessions.convs.items()}, "efforts": {k: s.effort for k, s in sessions.convs.items()},
+            "models": models, "efforts": efforts, "conversationProviders": conversation_providers, "channelProviders": channel_providers,
             "fresh": [c["id"] for c in config.CHANNELS if f"{c['id']}:new" in sessions.epconv() or getattr(sessions.convs.get(f"{c['id']}:new"), "session_id", None)],
             "limits": plan_limits(), "prefs": config.load_prefs(), "deliveries": os.path.basename(config.ENTREGAS), "root": os.path.basename(config.ROOT)}
 
@@ -651,8 +670,9 @@ def s_model(body, s):
     to = codex.Codex if str(m).startswith("codex:") else sessions.Claude
     if to is codex.Codex and sessions.claude_only(s.ch, s.ep):
         return {"error": config.L("Esta conversa é só com o Claude.", "This conversation is Claude only.", "Esta conversación es solo con Claude.")}, 400
-    if isinstance(s, codex.Codex) == (to is codex.Codex): return s.set_model(m)
     with sessions.CONVS:
+        s = sessions.convs.get(s.key, s)
+        if isinstance(s, codex.Codex) == (to is codex.Codex): return s.set_model(m)
         s.reset()
         n = to(s.ch, s.ep, m, s.effort)
         n.new_at = s.new_at
@@ -661,11 +681,11 @@ def s_model(body, s):
         e = sessions.epconv()
         if e.pop(s.key, None) is not None:
             with open(sessions.EPCONV, "w", encoding="utf-8") as f: json.dump(e, f, indent=1)
-    who = "ChatGPT (Codex)" if to is codex.Codex else "Claude"
-    n.emit(ev="text", agent=None, text=config.L(f"Conversa nova com {who}: os históricos de Claude e ChatGPT não se misturam.",
-                                                f"New conversation with {who}: Claude and ChatGPT histories don't mix.",
-                                                f"Conversación nueva con {who}: los historiales de Claude y ChatGPT no se mezclan."))
-    n.emit(ev="model", model=n.model)
+        who = "ChatGPT (Codex)" if to is codex.Codex else "Claude"
+        n.emit(ev="text", agent=None, text=config.L(f"Conversa nova com {who}: os históricos de Claude e ChatGPT não se misturam.",
+                                                    f"New conversation with {who}: Claude and ChatGPT histories don't mix.",
+                                                    f"Conversación nueva con {who}: los historiales de Claude y ChatGPT no se mezclan."))
+        return n.emit_model()
 
 
 @route(SESSION, "/api/effort")

@@ -74,7 +74,7 @@
     </nav>
     <span class="spacer"></span>
     <button id="new-ep" class="primary" title="Começa uma conversa nova para um episódio novo neste canal"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Novo episódio</span></button>
-    <button id="chat-toggle" class="ghost icon" aria-controls="chat" aria-expanded="true" title="Mostrar ou esconder o Claude"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></svg><span class="sr" id="chat-toggle-l">Painel do Claude</span></button>
+    <button id="chat-toggle" class="ghost icon" aria-controls="chat" aria-expanded="true" title="Mostrar ou esconder o Claude" data-assistant-title="Mostrar ou esconder o Claude"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></svg><span class="sr" id="chat-toggle-l">Painel do Claude</span></button>
   </header>
   <div id="work-pop" class="pop" popover aria-label="Conversas do canal">
     <button id="reset" class="ghost menu-item" title="Começa uma conversa nova neste episódio">Nova conversa</button>
@@ -112,7 +112,7 @@
     <div class="ed-head">
       <button type="button" id="ed-back" title="Volta para a página do episódio"><span aria-hidden="true">←</span> <span id="ed-back-l">Teste</span></button>
       <h2>Revisar</h2>
-      <p>Assista, deixe notas nos quadros e mande ao Claude.</p>
+      <p data-assistant-text="Assista, deixe notas nos quadros e mande ao Claude.">Assista, deixe notas nos quadros e mande ao Claude.</p>
       <span class="spacer"></span>
       <button type="button" class="ghost small" id="ed-fq" hidden title="O engine renderiza este instante como um quadro solto">Renderizar quadro</button>
       <label class="ed-sel"><span class="sr">Versão</span><select id="ed-ver" title="Versão do vídeo"></select></label>
@@ -192,7 +192,7 @@
         </div>
         <div id="ed-pane-fx" class="ed-pane" role="tabpanel" aria-labelledby="ed-tab-fx" hidden>
           <input type="search" id="ed-fx-q" placeholder="Buscar: porta, passo, whoosh…" aria-label="Buscar efeito">
-          <p class="ed-ctx">Arraste um efeito para a trilha Efeitos, ou duplo clique para pôr no cursor. Você ouve na hora, e ele vira uma nota para o Claude.</p>
+          <p class="ed-ctx" data-assistant-text="Arraste um efeito para a trilha Efeitos, ou duplo clique para pôr no cursor. Você ouve na hora, e ele vira uma nota para o Claude.">Arraste um efeito para a trilha Efeitos, ou duplo clique para pôr no cursor. Você ouve na hora, e ele vira uma nota para o Claude.</p>
           <ul id="ed-fx" class="ed-fx"></ul>
         </div>
         <div id="ed-pane-chk" class="ed-pane" role="tabpanel" aria-labelledby="ed-tab-chk" hidden>
@@ -215,7 +215,7 @@
   <section id="entregas" class="view" hidden>
     <div id="welcome" class="welcome" hidden>
       <h2>Bem-vindo ao Video Studio</h2>
-      <p>Cada canal é uma série de vídeos com o seu estilo, vertical ou horizontal. O Claude escreve o roteiro, narra, renderiza e monta; você revisa e aprova cada etapa.</p>
+      <p>Cada canal é uma série de vídeos com o seu estilo, vertical ou horizontal. A IA escreve o roteiro, narra, renderiza e monta; você revisa e aprova cada etapa.</p>
       <p>Comece pelo canal de exemplo: ele faz um Short simples em poucos minutos, em 3D, e mostra o caminho inteiro.</p>
       <div class="welcome-act"><button id="wel-example" class="primary">Abrir o canal de exemplo</button><button id="wel-new">Criar o meu canal</button>
         <button id="wel-brand">Fazer vídeos da minha empresa</button></div>
@@ -234,17 +234,17 @@
   <section id="simple" class="view" hidden aria-label="Vídeos da marca"></section>
 </div>
 
-<section id="chat" aria-label="Claude">
+<section id="chat" aria-label="Claude" data-assistant-aria-label="Claude">
   <div id="c-grip" title="Arraste para mudar a largura. Duplo clique volta ao padrão."></div>
   <div class="chat-head">
-    <strong>Claude</strong>
+    <strong id="chat-name">Claude</strong>
     <span id="state" class="tally">pronto</span>
     <span id="chat-who" class="chat-who"></span>
     <span class="spacer"></span>
     <button id="chat-convs" class="ghost icon" popovertarget="work-pop" title="Conversas deste canal" aria-label="Conversas deste canal"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10.5H10l-4.5 3.5V16H4z"/></svg></button>
-    <button id="chat-more" class="ghost icon" popovertarget="chat-menu" title="Modelo, esforço, som de aviso e custo" aria-label="Opções do Claude"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></svg></button>
+    <button id="chat-more" class="ghost icon" popovertarget="chat-menu" title="Modelo, esforço, som de aviso e custo" aria-label="Opções do Claude" data-assistant-aria-label="Opções do Claude"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></svg></button>
   </div>
-  <div id="chat-menu" class="pop" popover aria-label="Opções do Claude">
+  <div id="chat-menu" class="pop" popover aria-label="Opções do Claude" data-assistant-aria-label="Opções do Claude">
     <label class="field"><span>Modelo</span>
       <select id="model" title="Modelo da conversa deste canal">
         <option value="opus">Opus</option>
@@ -263,16 +263,16 @@
         <option value="max">Máximo</option>
       </select>
     </label>
-    <label class="field"><span>Som de aviso</span><input type="checkbox" id="chime-on" title="Toca um som curto quando o Claude espera você e o app não está na frente"></label>
+    <label class="field"><span>Som de aviso</span><input type="checkbox" id="chime-on" title="Toca um som curto quando o Claude espera você e o app não está na frente" data-assistant-title="Toca um som curto quando o Claude espera você e o app não está na frente"></label>
     <div class="field"><span>Custo</span><span id="cost" title="Custo estimado da conversa deste episódio">US$ 0,00</span></div>
     <button id="ch-settings" class="ghost">Ajustes do canal: IA, conectores e skills</button>
   </div>
   <div id="msgs-wrap"></div>
   <form id="composer">
-    <div id="sugg" class="sugg" role="group" aria-label="Sugestões para o Claude"></div>
-    <textarea id="input" rows="3" aria-label="Mensagem para o Claude"></textarea>
+    <div id="sugg" class="sugg" role="group" aria-label="Sugestões para o Claude" data-assistant-aria-label="Sugestões para o Claude"></div>
+    <textarea id="input" rows="3" aria-label="Mensagem para o Claude" data-assistant-aria-label="Mensagem para o Claude"></textarea>
     <div class="row">
-      <span class="kbd" title="Enter envia. Shift+Enter quebra a linha. Ctrl+C para o Claude.">Enter envia · Shift+Enter nova linha</span>
+      <span class="kbd" title="Enter envia. Shift+Enter quebra a linha. Ctrl+C para o Claude." data-assistant-title="Enter envia. Shift+Enter quebra a linha. Ctrl+C para o Claude.">Enter envia · Shift+Enter nova linha</span>
       <button type="button" id="stop" class="ghost" hidden>Parar</button>
       <button type="submit" id="send" class="primary">Enviar</button>
     </div>

@@ -20,8 +20,8 @@ window.Stills = (() => {
   }
   const fresh = (f, v) => v && f.at > v.at;  // re-rendered after it was rated
   const cls = (f, v) => v ? ` ${v.r}${fresh(f, v) ? ' new' : ''}` : '';
-  const badge = (f, v) => !v ? '' : `<span class="st-badge ${v.r}" title="${v.r === 'ok' ? 'Bom' : 'Refazer'}${v.sent ? ', enviado ao Claude' : ''}">${v.r === 'ok' ? '✓' : '✗'}</span>`
-    + (fresh(f, v) ? '<span class="st-new" title="O Claude renderizou de novo depois da sua nota">quadro novo</span>' : '');
+  const badge = (f, v) => !v ? '' : `<span class="st-badge ${v.r}" title="${v.r === 'ok' ? 'Bom' : 'Refazer'}${v.sent ? ', enviado para a conversa' : ''}">${v.r === 'ok' ? '✓' : '✗'}</span>`
+    + (fresh(f, v) ? '<span class="st-new" title="Quadro renderizado de novo depois da sua nota">quadro novo</span>' : '');
   // ✓ ✗ and, for ✗, the reason chips and one line of text
   const controls = (f, v) => `<div class="st-rate" role="group" aria-label="Avaliar ${esc(f.name)}">
       <button type="button" class="st-ok" data-rate="ok" aria-pressed="${v?.r === 'ok'}" title="Bom">✓ <span>Bom</span></button>
@@ -71,8 +71,27 @@ window.Editor = (() => {
   const frameAt = t => Math.max(0, Math.min(Math.floor(t * fps() + 1e-3), Math.round(dur() * fps()) - 1));  // the frame on screen
   const fmt = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   const pathOf = url => new URLSearchParams(url.split('?')[1]).get('p') || '';  // /file?p=<path>&v=<mtime>
-  const msg = t => { q('#ed-msg').textContent = t; clearTimeout(msg.t); if (t) msg.t = setTimeout(() => q('#ed-msg').textContent = '', 6000); };
+  const agentText = t => assistantText(t, S[`${E.ch}:${E.slug || 'new'}`]);
+  const msg = (t, provider = false) => {
+    msg.providerText = provider ? t : '';
+    q('#ed-msg').textContent = provider ? agentText(t) : t;
+    clearTimeout(msg.t);
+    if (t) msg.t = setTimeout(() => { q('#ed-msg').textContent = ''; msg.providerText = ''; }, 6000);
+  };
   const visible = () => !q('#editor').hidden;
+
+  function agentChanged(ch, slug) {
+    if (ch !== E.ch || slug !== E.slug) return;
+    const send = q('#ed-send');
+    if (send.querySelector('.count')) send.firstChild.nodeValue = agentText('Mandar ao Claude') + ' ';
+    const stillSend = q('#ed-srate [data-stsend]');
+    if (stillSend) stillSend.textContent = agentText(`Mandar avaliação ao Claude (${Stills.summary(E.stills, ch, slug).unsent})`);
+    const mixSend = q('#ed-mix-send');
+    if (mixSend) mixSend.textContent = agentText('Mandar ajuste ao Claude');
+    q('#ed-notes').querySelectorAll('[data-fix="0"]').forEach(b => { b.title = agentText('Continua aberta para o Claude'); });
+    if (!q('#ed-run').hidden) q('#ed-run span').textContent = agentText('O engine pode refazer o teste com a legenda nova, sem o Claude.');
+    if (msg.providerText) q('#ed-msg').textContent = agentText(msg.providerText);
+  }
 
   // ---------- anchors: a time as "this word of this beat", so a note (or a compare) follows a re-timed version ----------
   const norm = w => String(w).toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
@@ -101,7 +120,7 @@ window.Editor = (() => {
   async function show(ch, slug, video_ = null, fresh = false) {  // fresh: reload the newest version even on the same episode
     if (!ch || !slug) { empty(true); return; }
     if (/\.png$/i.test(video_ || '')) return showStill(ch, slug, video_);
-    if (ch === E.ch && slug === E.slug && (E.tl || E.still) && !video_ && !fresh) { layout(); return; }
+    if (ch === E.ch && slug === E.slug && (E.tl || E.still) && !video_ && !fresh) { layout(); agentChanged(ch, slug); return; }
     const keepT = ch === E.ch && slug === E.slug ? now() : 0;
     const my = ++E.loading;
     const r = await fetch(`/api/timeline?ch=${ch}&slug=${encodeURIComponent(slug)}${video_ ? '&video=' + encodeURIComponent(video_) : ''}`);
@@ -170,7 +189,7 @@ window.Editor = (() => {
     box.dataset.name = f.name;
     Stills.keepFocus(box, () => { box.innerHTML = `<div class="ed-srate-h"><strong title="${esc(f.path)}">${esc(tf('Quadro {} de {}', E.stills.indexOf(f) + 1, E.stills.length))}</strong>${v && f.at > v.at ? '<span class="new">quadro novo</span>' : ''}</div>${Stills.controls(f, v)}
       ${stillInVideo(f) ? `<button type="button" class="ghost small" data-stillgo title="Abre o vídeo no instante deste quadro">Ver no vídeo (${esc(stillInVideo(f).shot || '')} ${fmt(stillInVideo(f).t)})</button>` : ''}
-      ${unsent ? `<button type="button" class="ghost small" data-stsend title="Uma mensagem na conversa deste episódio: o que refazer e o que está aprovado">Mandar avaliação ao Claude (${unsent})</button>` : ''}`; });
+      ${unsent ? `<button type="button" class="ghost small" data-stsend title="Uma mensagem na conversa deste episódio: o que refazer e o que está aprovado">${esc(agentText(`Mandar avaliação ao Claude (${unsent})`))}</button>` : ''}`; });
   }
   function goStill(f) {
     if (!f || f === E.still) return;
@@ -341,7 +360,7 @@ window.Editor = (() => {
     const j = await r.json();
     if (j.fixed) w.w = nw;
     loadNotes();
-    msg(j.fixed ? 'Legenda corrigida no timeline. Uma nota pede ao Claude para refazer o vídeo.' : 'A correção virou uma nota para o Claude.');
+    msg(j.fixed ? 'Legenda corrigida no timeline. Uma nota pede ao Claude para refazer o vídeo.' : 'A correção virou uma nota para o Claude.', true);
     if (j.fixed && E.tl.commands?.includes('test')) offerRun('test', 'O engine pode refazer o teste com a legenda nova, sem o Claude.');
   }
   // right click on anything of the timeline: a note on it (its span marked I/O), on the I/O range, or on that instant
@@ -688,7 +707,7 @@ window.Editor = (() => {
     const form = q('#ed-form'), list = q('#ed-notes'), ed = E.editing;
     const open = E.notes.filter(n => n.status === 'aberta').length;
     q('#ed-nc').textContent = E.notes.length;
-    q('#ed-send').innerHTML = E.pending ? 'Salvando fotos…' : `Mandar ao Claude <span class="count">${open}</span>`; q('#ed-send').disabled = !open || E.pending > 0;  // all open notes, whatever the filter
+    q('#ed-send').innerHTML = E.pending ? 'Salvando fotos…' : `${esc(agentText('Mandar ao Claude'))} <span class="count">${open}</span>`; q('#ed-send').disabled = !open || E.pending > 0;  // all open notes, whatever the filter
     const why = q('#ed-send-why');  // a grey button says why it is grey
     why.textContent = open || E.pending ? '' : E.notes.length ? 'Nenhuma nota aberta. As outras já foram enviadas ou resolvidas.'
       : E.still ? 'Nenhuma nota aberta. Clique no quadro para criar a primeira.' : 'Nenhuma nota aberta. Clique no vídeo para criar a primeira.';
@@ -717,7 +736,7 @@ window.Editor = (() => {
           <select data-status class="ed-badge ${n.status}" aria-label="Situação da nota" title="Situação da nota">${['aberta', 'enviada', 'resolvida'].map(s => `<option${s === n.status ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
         <p class="ed-note-text no-i18n">${esc(n.text)}</p>
         ${isStill(n) ? '' : `<p class="ed-ctx">${esc(ctx(...nt(n)))}${n.video === curName() ? '' : ` · ${esc(n.video)}`}</p>`}
-        ${older(n) ? `<div class="ed-resolve"><span>Resolvido nesta versão?</span><button type="button" class="ed-link" data-fix="1" title="Marca a nota como resolvida nesta versão">✓ Sim</button><button type="button" class="ed-link" data-fix="0" title="Continua aberta para o Claude">✗ Não</button></div>` : ''}
+        ${older(n) ? `<div class="ed-resolve"><span>Resolvido nesta versão?</span><button type="button" class="ed-link" data-fix="1" title="Marca a nota como resolvida nesta versão">✓ Sim</button><button type="button" class="ed-link" data-fix="0" title="${esc(agentText('Continua aberta para o Claude'))}">✗ Não</button></div>` : ''}
         ${n.fixed_in && !isStill(n) && n.video !== n.fixed_in && E.tl?.videos.some(v => v.name === n.fixed_in) && E.tl.videos.some(v => v.name === n.video)
           ? `<div class="ed-resolve"><span>${esc(tf('Corrigido em {}', n.fixed_in))}</span><button type="button" class="ed-link" data-cmpnote title="Abre as duas versões lado a lado neste trecho">Comparar</button></div>` : ''}
         ${imgsOf(n).length ? `<div class="ed-shots"${imgsOf(n).length > 2 ? ` data-more="+${imgsOf(n).length - 2}"` : ''}>${imgsOf(n).map(i => `<img src="/file?p=${encodeURIComponent(i.img)}" alt="frame ${i.f}" title="frame ${i.f}" data-f="${i.f}" loading="lazy">`).join('')}</div>` : ''}
@@ -803,7 +822,7 @@ window.Editor = (() => {
       return;
     }
     const r = await post('/api/note', { ch: E.ch, slug: E.slug, note: id ? { id, text } : { video: E.tl.video.name, t0: s.t, t1: s.t, frame: frameAt(s.t), text } });
-    if (r.ok) { E.nudgeNote[s.i] = (await r.json()).id; loadNotes(); msg(live.on ? 'Você ouve o ajuste agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Ajuste de efeito virou uma nota para o Claude.'); }
+    if (r.ok) { E.nudgeNote[s.i] = (await r.json()).id; loadNotes(); msg(live.on ? 'Você ouve o ajuste agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Ajuste de efeito virou uma nota para o Claude.', true); }
   }
   function saveAdd(k) {  // one open note per added effect, rewritten when it moves or changes volume; saves queue so two never both create
     const a = E.adds[k]; if (!a) return;
@@ -818,7 +837,7 @@ window.Editor = (() => {
     const r = await post('/api/note', { ch: E.ch, slug: E.slug, note: id ? { id, text, t0: a.t, t1: a.t } : { video: E.tl.video.name, t0: a.t, t1: a.t, frame: frameAt(a.t), text, anchor: anchorSpan(a.t, a.t) } });
     if (!r.ok) return;
     a.note = (await r.json()).id; loadNotes();
-    if (Object.values(E.adds).includes(a)) { msg(live.on ? 'Você ouve o efeito novo agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Efeito novo virou uma nota para o Claude.'); }
+    if (Object.values(E.adds).includes(a)) { msg(live.on ? 'Você ouve o efeito novo agora. Ele virou uma nota: mande ao Claude para fixar no vídeo.' : 'Efeito novo virou uma nota para o Claude.', true); }
   }
   function checkNote(k) {  // a clicked check becomes a note on its span, text filled in
     if (E.editing) return msg('Salve ou cancele a nota antes.');
@@ -837,7 +856,7 @@ window.Editor = (() => {
   }
   // ---------- engine commands (engine.json "commands"): the app runs them itself, no Claude needed ----------
   function offerRun(cmd, text) {
-    const p = q('#ed-run'); p.hidden = false; p.querySelector('span').textContent = I18N.t(text); p.querySelector('button').dataset.run = cmd;
+    const p = q('#ed-run'); p.hidden = false; p.querySelector('span').textContent = agentText(text); p.querySelector('button').dataset.run = cmd;
   }
   async function runCmd(cmd, t = 0) {
     const ch = E.ch, slug = E.slug, r = await post('/api/engine_cmd', { ch, slug, cmd, t }), j = await r.json().catch(() => ({}));
@@ -871,7 +890,7 @@ window.Editor = (() => {
         <input type="range" min="-24" max="12" step="1" value="${mix.db[k] || 0}" aria-label="Volume ${STEM[k]}">
         <output>${db(mix.db[k] || 0)} dB</output>${k === 'sfx' && canLive() ? `
         <button type="button" class="ghost small" data-live aria-pressed="${live.on}" title="Ao vivo: os efeitos montados aqui com seus ajustes (aproximado: sem pan e sem ducking). Desligado: o arquivo do vídeo.">Ao vivo</button>` : ''}</div>`).join('') + `
-      <button type="button" class="ghost small" id="ed-mix-send">Mandar ajuste ao Claude</button>`
+      <button type="button" class="ghost small" id="ed-mix-send">${esc(agentText('Mandar ajuste ao Claude'))}</button>`
       : '<p class="none">Este corte não tem faixas separadas (voz, efeitos, música) para mixar.</p>';
     video.muted = !!E.vmute;
     if (!AC || !keys.length || !E.tl.play_stems) return;
@@ -937,13 +956,13 @@ window.Editor = (() => {
     if (!v) { if (id) { await post('/api/note_delete', { ch: E.ch, slug: E.slug, id }); E.musicNote = null; loadNotes(); msg('Música de volta ao volume original. A nota dela saiu.'); } return; }
     const text = `Música ${db(v)} dB ${rg ? `de ${fmt(rg[0])} a ${fmt(rg[1])}` : 'no vídeo todo'}`;
     const r = await post('/api/note', { ch: E.ch, slug: E.slug, note: id ? { id, text } : { video: E.tl.video.name, t0: rg?.[0] ?? 0, t1: rg?.[1] ?? 0, frame: frameAt(rg?.[0] ?? 0), text } });
-    if (r.ok) { E.musicNote = (await r.json()).id; loadNotes(); msg(ready() ? 'Você ouve a música nesse volume agora. Virou uma nota para o Claude.' : 'Volume da música virou uma nota para o Claude.'); }
+    if (r.ok) { E.musicNote = (await r.json()).id; loadNotes(); msg(ready() ? 'Você ouve a música nesse volume agora. Virou uma nota para o Claude.' : 'Volume da música virou uma nota para o Claude.', true); }
   }
   async function mixNote() {
     const ch = Object.entries(mix.db).filter(([, v]) => v).map(([k, v]) => `${STEM[k].toLowerCase()} ${db(v)} dB`);
     if (!ch.length) { msg('Mude o volume de alguma faixa antes.'); return; }
     await post('/api/note', { ch: E.ch, slug: E.slug, note: { video: E.tl.video.name, t0: 0, t1: 0, frame: 0, text: `Mix: ${ch.join(', ')}` } });
-    msg('Ajuste do mix virou uma nota. Mande ao Claude quando quiser.'); loadNotes();
+    msg('Ajuste do mix virou uma nota. Mande ao Claude quando quiser.', true); loadNotes();
   }
 
   // ---------- live SFX: the cues rebuilt in the browser, so a moved or louder effect is heard at once ----------
@@ -1186,6 +1205,7 @@ window.Editor = (() => {
 
   return {
     show: (ch, slug) => show(ch, slug, E.want || null).finally(() => { E.want = null; }),
+    agentChanged,
     open(path) { E.want = path; },
     hide() { video.pause(); full(false); },
     // the episode's files changed (Claude or Codex rendered after a note): the newest video or the open still comes back on

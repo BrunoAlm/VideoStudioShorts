@@ -64,6 +64,11 @@ D, Q = {"ch": "demo", "slug": "fox"}, "ch=demo&slug=fox"
 # ---------- GET
 st = expect(200, "/api/state")
 assert [c["id"] for c in st["channels"]] == ["demo"] and len(st["stages"]) == len(config.STAGES) and st["deliveries"] == "deliveries"
+sessions.agent_set("demo:fox", "codex", "gpt-5.5")
+st = expect(200, "/api/state")
+assert st["models"]["demo:fox"] == "codex:gpt-5.5" and st["conversationProviders"]["demo:fox"] == "codex"
+assert "demo" not in st["channelProviders"]  # per-chat selection is not a channel-wide change
+os.remove(sessions.AGENTS)
 assert "lang" in expect(200, "/api/prefs")
 assert {t["id"] for t in expect(200, "/api/setup?fresh=1")["tools"]} == {"claude", "login", "ffmpeg", "ytdlp"}
 assert isinstance(expect(200, "/api/conversations"), list)

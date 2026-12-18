@@ -203,7 +203,7 @@ function qBox(box, ch, onq) {  // the list with ↑ and ✕ plus an add box; the
     const up = I18N.t('Passar para cima'), del = I18N.t('Tirar da fila');
     ol.innerHTML = q.length ? q.map((t, i) => `<li><span>${esc(t)}</span>${i ? `<button type="button" class="ghost icon" data-qup="${i}" title="${esc(up)}" aria-label="${esc(up)}">↑</button>` : ''}
       <button type="button" class="ghost icon" data-qdel="${i}" title="${esc(del)}" aria-label="${esc(del)}">✕</button></li>`).join('')
-      : `<li class="none">${I18N.t('A fila está vazia. O Claude usa o primeiro tema quando terminar um episódio.')}</li>`;
+      : `<li class="none">${I18N.t('A fila está vazia. A IA usa o primeiro tema quando terminar um episódio.')}</li>`;
   };
   const op = async body => { const r = await post('/api/queue', { ch: ch.id, ...body }).catch(() => null); return r?.ok ? r.json() : null; };
   const load = () => fetch(`/api/queue?ch=${ch.id}`).then(r => r.json()).then(paint).catch(() => {});
@@ -233,7 +233,7 @@ function paintTools() {
   const gen = ch.layout === 'generic' || ch.generic;
   if (tools.dataset.ch !== ch.id || !tools.innerHTML) {
     tools.dataset.ch = ch.id;
-    tools.innerHTML = `<div class="ch-bar"><span>Automação <button class="pick" data-tool="mode" title="Quanto o Claude faz sozinho neste canal"></button></span>
+    tools.innerHTML = `<div class="ch-bar"><span>Automação <button class="pick" data-tool="mode" title="Quanto a IA faz sozinha neste canal"></button></span>
         <span>YouTube <button class="pick" data-tool="yt"></button></span>
         <button class="link" data-tool="hunt" title="Abre a página Ideias: vídeos do nicho que fizeram muito mais views que a média do próprio canal">Caçar ideias</button>
         <span class="ch-more">${moreMenu('chbar', mItem('data-tool="export" title="Cria um pacote .zip deste canal (skill + engine, sem episódios) que outra pessoa importa em Novo canal › Importar um canal pronto"', 'Exportar canal')
@@ -265,8 +265,8 @@ tools.addEventListener('click', async e => {
 const MODE_L = { review: 'Revisão', mixed: 'Misto', auto: 'Automático' };
 const MODE_D = {
   review: 'Você aprova o roteiro e o teste v2, e posta quando quiser. Como sempre foi.',
-  mixed: 'Você aprova só o roteiro. O Claude faz o resto sozinho (testes, final, entrega) e o app posta agendado.',
-  auto: 'Ninguém espera você: o Claude escolhe o ângulo, aprova as próprias etapas depois das checagens e o app posta agendado. Use a fila de temas.',
+  mixed: 'Você aprova só o roteiro. A IA faz o resto sozinha (testes, final, entrega) e o app posta agendado.',
+  auto: 'Ninguém espera você: a IA escolhe o ângulo, aprova as próprias etapas depois das checagens e o app posta agendado. Use a fila de temas.',
 };
 function modeDlg(ch) {
   const m = ch.mode || { mode: 'review', times: ['18:00'] };
@@ -528,7 +528,7 @@ function setupDraw() {
     [s.ok, 'Programas e login prontos', 'A lista abaixo fica toda verde.'],
     [DATA.channels.length > 0, 'Um canal no app', 'Comece pelo canal de exemplo: ele faz um vídeo simples só com o que já está neste PC.',
       DATA.channels.length ? '' : `<button class="primary small" data-go="example">${I18N.t('Instalar o exemplo')}</button><button class="small" data-go="newch">${I18N.t('Criar canal')}</button>`],
-    [anyMp4, 'O primeiro vídeo', 'No canal, clique em + Novo episódio e escreva um tema. O Claude escreve o roteiro e para esperando o seu OK. Depois vêm voz, teste e final.',
+    [anyMp4, 'O primeiro vídeo', 'No canal, clique em + Novo episódio e escreva um tema. A IA escreve o roteiro e para esperando o seu OK. Depois vêm voz, teste e final.',
       !anyMp4 && DATA.channels.length ? `<button class="small" data-go="ch">${I18N.t('Abrir o canal')}</button>` : ''],
     [ytAny, 'YouTube conectado (opcional)', 'Para postar e agendar direto do app e ver os números de cada vídeo.',
       !ytAny && DATA.channels.length ? `<button class="small" data-go="yt">${I18N.t('Conectar')}</button>` : ''],

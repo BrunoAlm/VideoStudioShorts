@@ -108,6 +108,7 @@ def _agents():
 
 
 def _agents_write(m):
+    os.makedirs(os.path.dirname(os.path.abspath(AGENTS)), exist_ok=True)
     with open(AGENTS + ".tmp", "w", encoding="utf-8") as f: json.dump(m, f, indent=1)
     os.replace(AGENTS + ".tmp", AGENTS)
 
@@ -459,9 +460,22 @@ class Claude:
         if task: self._control({"subtype": "stop_task", "task_id": task})
 
     def set_model(self, model):
-        self.model = model
         self._control({"subtype": "set_model", "model": model})
-        self.emit(ev="model", model=model)
+        return self._select_model(model)
+
+    def model_state(self):
+        return {"model": self.model, **self._prov()}
+
+    def emit_model(self):
+        state = self.model_state()
+        self.emit(ev="model", **state)
+        return {"ok": True, **state}
+
+    def _select_model(self, model):
+        """Save the chat's explicit choice for the next app launch, and share it with every client."""
+        agent_set(self.key, self.RUNTIME, model[6:] if self.RUNTIME == "codex" else model)
+        self.model = model
+        return self.emit_model()
 
     def set_effort(self, effort):
         """Takes effect on the running process through /effort, and on the next start through --effort."""
@@ -666,7 +680,7 @@ def conv(ch, ep):
             if a and a.get("model") and a.get("runtime") == cls.RUNTIME: m[:1] = [("codex:" if cls is not Claude else "") + a["model"]]  # the episode's own model wins
             convs[k] = s = cls(c, None if ep == "new" else ep, *m)
             s.restore()
-            s.emit(ev="model", model=s.model)  # the select shows it, also after a reload
+            s.emit_model()  # the select and the provider show it, also after a reload
         return convs[k]
 
 

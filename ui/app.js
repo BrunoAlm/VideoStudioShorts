@@ -11,14 +11,38 @@ const mdDoc = s => String(s).split(/\n{2,}/).map(b => b.split('\n').map(l => {
 }).join('').replace(/(?:<li>.*?<\/li>)+/g, m => `<ul>${m}</ul>`)).join('');
 const money = v => I18N.lang === 'en' ? '$' + Math.max(0, v).toFixed(2) : 'US$ ' + Math.max(0, v).toLocaleString(I18N.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortModel = m => (m || '').startsWith('codex:') ? m : (m || '').replace(/^claude-/, '').replace(/-\d.*$/, '');
+const isCodex = st => (st?.nodes?.get('claude')?.model || st?.model || '').startsWith('codex:');
+const PROVIDER_NAMES = { claude: 'Claude', codex: 'ChatGPT', chatgpt: 'ChatGPT', deepseek: 'DeepSeek', gemini: 'Gemini', openrouter: 'OpenRouter' };
+const assistantName = (st = cs()) => isCodex(st) ? PROVIDER_NAMES.codex : PROVIDER_NAMES[st?.provider] || PROVIDER_NAMES.claude;
+const assistantText = (s, st = cs()) => I18N.t(s).replace(/\bClaude\b/g, assistantName(st));
+const assistantMarkup = (s, st = cs()) => `<span data-assistant-text="${esc(s)}">${esc(assistantText(s, st))}</span>`;
+const claudeOnly = st => st.ch.kind === 'brand' || ((st.ep || '').startsWith('_') && st.ep !== '_style');
+function conversationIdentity(ch, ep) {
+  const key = `${ch.id}:${ep || 'new'}`, configured = DATA.channelProviders?.[ch.id];
+  const live = S[key], selected = live?.nodes.get('claude');
+  if (selected) return { provider: live.provider, model: selected.model };
+  let provider = claudeOnly({ ch, ep }) ? 'claude' : DATA.conversationProviders?.[key] || configured?.provider || 'claude';
+  const model = DATA.models[key] || (provider === 'codex' ? `codex:${configured?.model || 'default'}` : 'opus');
+  if (!model.startsWith('codex:') && provider === 'codex') provider = 'claude';
+  return { provider, model };
+}
 // the model select's value; a Codex model it does not list (from the channel's provider) gets its own option
-function setModel(m) {
-  const v = shortModel(m) || 'opus', sel = $('#model'), st = cs();
+function setModel(st) {
+  const v = shortModel(st.nodes.get('claude').model) || 'opus', sel = $('#model');
   // Analyses, Ideas, the brand chat and brand channels are Claude only: no ChatGPT to pick there (sessions.claude_only)
-  sel.querySelector('optgroup').hidden = sel.querySelector('optgroup').disabled = !!st && (st.ch.kind === 'brand' || ((st.ep || '')[0] === '_' && st.ep !== '_style'));
+  sel.querySelector('optgroup').hidden = sel.querySelector('optgroup').disabled = claudeOnly(st);
   if (v.startsWith('codex:') && ![...sel.options].some(o => o.value === v)) sel.querySelector('optgroup').append(new Option(v.slice(6), v));
   sel.value = v;
   $('#effort').closest('label').hidden = v.startsWith('codex:');  // Codex takes no effort
+  $('#open-conv').hidden = isCodex(st);  // importing an outside conversation is a Claude-only feature
+  $('#chat-more').title = I18N.t(isCodex(st) ? 'Modelo, som de aviso e custo' : 'Modelo, esforço, som de aviso e custo');
+  $('#chat-name').textContent = assistantName(st);
+  $('#chat-name').title = sel.selectedOptions[0]?.textContent || v;
+  for (const el of document.querySelectorAll('[data-assistant-text]')) el.textContent = assistantText(el.dataset.assistantText, st);
+  for (const attr of ['title', 'aria-label']) {
+    const key = 'data-assistant-' + attr;
+    for (const el of document.querySelectorAll(`[${key}]`)) el.setAttribute(attr, assistantText(el.getAttribute(key), st));
+  }
 }
 const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const store = {
@@ -58,7 +82,6 @@ const sideAll = () => DATA.channels.forEach(ch => sideAgents({ ch }));
 function mkState(ch, key) {
   const msgs = document.createElement('div');
   msgs.className = 'msgs'; msgs.hidden = true;
-  msgs.innerHTML = `<p class="empty"><strong>${esc(ch.name)}</strong>${I18N.t(ch.kind === 'brand' ? 'Peça qualquer mudança no vídeo, com suas palavras. O Claude muda os arquivos deste vídeo sozinho; qualquer outra coisa aparece aqui para você aprovar.' : anEp(key.split(':')[1]) ? 'Pergunte sobre os números desta aba: esta conversa é só dela. Tudo que o Claude quiser rodar aparece aqui para você aprovar.' : 'Peça um episódio novo ou continue um da aba Episódios. Tudo que o Claude quiser rodar aparece aqui para você aprovar.')}</p>`;  // inside .msgs, which the page translator skips
   $('#msgs-wrap').appendChild(msgs);
   const st = {
     ch, key, ep: key.split(':')[1] === 'new' ? null : key.split(':')[1], msgs, nodes: new Map(),
@@ -66,8 +89,17 @@ function mkState(ch, key) {
     draft: store.get('ss.draft.' + key, ''),
   };
   S[key] = st;
-  addNode(st, 'claude', { kind: 'main', title: 'Claude', model: DATA.models[key] });
+  const { provider, model } = conversationIdentity(ch, st.ep);
+  st.provider = provider;
+  addNode(st, 'claude', { kind: 'main', model });
+  st.nodes.get('claude').title = assistantName(st);
+  emptyChat(st);
   return st;
+}
+function emptyChat(st) {
+  if (st.msgs.childElementCount && !st.msgs.querySelector('.empty')) return;
+  const text = st.ch.kind === 'brand' ? 'Peça qualquer mudança no vídeo, com suas palavras. O Claude muda os arquivos deste vídeo sozinho; qualquer outra coisa aparece aqui para você aprovar.' : anEp(st.ep) ? 'Pergunte sobre os números desta aba: esta conversa é só dela. Tudo que o Claude quiser rodar aparece aqui para você aprovar.' : 'Peça um episódio novo ou continue um da aba Episódios. Tudo que o Claude quiser rodar aparece aqui para você aprovar.';
+  st.msgs.innerHTML = `<p class="empty"><strong>${esc(st.ch.name)}</strong>${esc(assistantText(text, st))}</p>`;  // inside .msgs, which the page translator skips
 }
 const isCh = id => DATA.channels.some(c => c.id === id);
 const keyOf = ch => `${ch}:${epOf(ch) || 'new'}`;
@@ -80,6 +112,11 @@ const epName = st => st.ep === '_style' ? 'Estilo do canal' : st.ep === '_marca'
 const api = (url, body = {}, st = cs()) => post(url, { ch: st.ch.id, ep: st.ep || 'new', ...body });
 function resetState(k) {
   const st = S[k];
+  DATA.models[k] = st.nodes.get('claude').model;
+  (DATA.conversationProviders ||= {})[k] = st.provider;
+  ATTN.delete(k);
+  titleMark();
+  $('#toasts').querySelector(`[data-k="${CSS.escape(k)}"]`)?.remove();
   st.msgs.remove();
   delete S[k];
   const fresh = stOf(k);
@@ -182,7 +219,7 @@ function permWhat(p) {
   const m = t.match(/^mcp__(.+?)__(.+)$/);  // mcp__elevenlabs__text_to_speech -> "usar text to speech (elevenlabs)"
   return m ? `usar ${m[2].replace(/_/g, ' ')} (${m[1].replace(/^claude_ai_/, '').replace(/_/g, ' ')})` : `usar a ferramenta ${t}`;
 }
-const permSay = (st, p) => `${st.nodes.get(p.agent)?.title ? `O agente “${st.nodes.get(p.agent).title}”` : 'O Claude'} quer ${permWhat(p)}`;
+const permSay = (st, p) => `${p.agent && p.agent !== 'claude' && st.nodes.get(p.agent)?.title ? `O agente “${st.nodes.get(p.agent).title}”` : `O ${assistantName(st)}`} quer ${permWhat(p)}`;
 function permCard(st, p) {
   if (p.tool === 'AskUserQuestion') return askCard(st, p);
   const body = p.input?.command || JSON.stringify(p.input, null, 2);
@@ -248,7 +285,20 @@ addEventListener('keydown', e => {
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('#composer').requestSubmit(); } });
 input.addEventListener('input', () => { const st = cs(); if (st) { st.draft = input.value; store.set('ss.draft.' + st.key, input.value); } });
 $('#stop').onclick = () => { cs().stopped = true; api('/api/interrupt', { }); };
-$('#model').onchange = e => { $('#effort').closest('label').hidden = e.target.value.startsWith('codex:'); api('/api/model', { model: e.target.value === 'fable' ? 'claude-fable-5-2' : e.target.value }); };
+$('#model').onchange = async e => {
+  const st = cs(), sel = e.target, model = sel.value === 'fable' ? 'claude-fable-5-2' : sel.value;
+  sel.disabled = true;
+  try {
+    const r = await api('/api/model', { model }, st), j = await r.json();
+    if (!r.ok) throw new Error(j.error || I18N.t('Sem resposta do app.'));
+    if (j.model && S[st.key]) H.model(S[st.key], j);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    if (cs()) setModel(cs());
+    sel.disabled = false;
+  }
+};
 $('#ch-settings').onclick = () => { $('#chat-menu').hidePopover(); ChannelSettings.open(cur); };
 $('#effort').onchange = e => api('/api/effort', { effort: e.target.value });
 $('#open-conv').onclick = async () => {
@@ -286,7 +336,7 @@ $('#new-ep').onclick = async () => {
 };
 $('#reset').onclick = () => {
   $('#work-pop').hidePopover();
-  if (cs().status === 'running' && !confirm(I18N.t('O Claude ainda está trabalhando. Começar uma conversa nova mesmo assim?'))) return;
+  if (cs().status === 'running' && !confirm(assistantText('O Claude ainda está trabalhando. Começar uma conversa nova mesmo assim?'))) return;
   api('/api/reset', { });
 };
 
@@ -299,7 +349,8 @@ function setTally(st) {
   $('#stop').hidden = !(busy === 'running' || busy === 'wait');
   const unread = st.unread && document.body.classList.contains('chat-off');
   $('#chat-toggle').dataset.state = busy === 'wait' ? 'wait' : unread ? 'unread' : { running: 'running', starting: 'running' }[busy] || '';
-  $('#chat-toggle-l').textContent = 'Painel do Claude' + (busy === 'wait' ? ', esperando você' : unread ? ', resposta nova' : '');
+  $('#chat-toggle-l').textContent = assistantText('Painel do Claude', st) + (busy === 'wait' ? I18N.t(', esperando você') : unread ? I18N.t(', resposta nova') : '');
+  paintAuth(st);
   ovClaude(st);
 }
 const ofCh = id => Object.values(S).filter(s => s.ch.id === id);
@@ -311,7 +362,8 @@ function badge(st) {
   const all = ofCh(st.ch.id), n = all.reduce((a, s) => a + Object.keys(s.perms).length, 0), run = all.some(s => busy(s) === 'running');
   b.className = 'badge' + (n ? ' wait' : run ? ' running' : '');
   b.textContent = n || '';
-  b.title = n ? `${n} pedido${n > 1 ? 's' : ''} esperando você` : run ? 'Claude trabalhando' : '';
+  const working = [...new Set(all.filter(s => busy(s) === 'running').map(s => assistantName(s)))];
+  b.title = n ? `${n} pedido${n > 1 ? 's' : ''} esperando você` : run ? I18N.t('Claude trabalhando').replace('Claude', working.join(' / ')) : '';
 }
 
 // ---------- events from the backend ----------
@@ -323,7 +375,7 @@ function live(st) {
   st.msgs.appendChild(st.liveEl);  // stays last
   const T = window.I18N?.t || (x => x);
   const tk = st.thinkTok ? T(`, ${st.thinkTok >= 1000 ? (st.thinkTok / 1000).toLocaleString(I18N.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' mil' : st.thinkTok} tokens de raciocínio`) : '';
-  st.liveEl.innerHTML = `<div class="live-head">✻ ${esc(T(st.doing || (st.booting ? 'Iniciando o Claude' : 'Pensando')))}… ${dur(Date.now() - st.since)}${tk}</div>` +
+  st.liveEl.innerHTML = `<div class="live-head">✻ ${esc(st.doing ? T(st.doing) : st.booting ? assistantText('Iniciando o Claude', st) : T('Pensando'))}… ${dur(Date.now() - st.since)}${tk}</div>` +
     (st.draftText ? `<div class="msg">${md(st.draftText)}</div>` : '');
   toEnd(st);
 }
@@ -337,6 +389,11 @@ const mins = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60
 // events made before this page loaded come again as history: they must not chime, toast or count as unread
 const BOOT = Date.now();
 const fresh = e => e.t * 1000 > BOOT;
+function paintAuth(st) {
+  const a = $('#auth');
+  a.textContent = st?.auth ? (st.auth === 'chatgpt' ? I18N.t('ChatGPT conectado') : st.auth === 'none' ? assistantText('Claude conectado pelo seu plano', st) : `${assistantText('Claude conectado', st)} (${st.auth})`) : assistantText('O Claude conecta na primeira mensagem', st);
+  a.classList.toggle('ok', !!st?.auth);
+}
 
 const H = {
   effort(st, e) { st.effort = e.effort; if (isCur(st)) $('#effort').value = e.effort; },
@@ -344,9 +401,8 @@ const H = {
   delta(st, e) { if (st.since) { st.draftText += e.text; st.doing = 'Escrevendo'; live(st); } },
   init(st, e) {
     st.booting = false;
-    $('#auth').textContent = e.auth === 'chatgpt' ? 'ChatGPT conectado' : e.auth === 'none' ? 'Claude conectado pelo seu plano' : 'Claude conectado (' + e.auth + ')';
-    $('#auth').classList.add('ok');
-    if (e.model) st.nodes.get('claude').model = e.model;  // a Codex init carries none
+    st.auth = e.auth;
+    if (isCur(st)) paintAuth(st);
   },
   status(st, e) {
     st.status = e.state;
@@ -359,7 +415,24 @@ const H = {
     addNode(st, e.id, { kind: 'shell', title: e.desc || 'Processo', sub: e.cmd || 'em segundo plano', state: 'running' });
     sideAgents(st);
   },
-  model(st, e) { st.nodes.get('claude').model = e.model; if (isCur(st)) setModel(e.model); },
+  model(st, e) {
+    const n = st.nodes.get('claude'), oldName = assistantName(st), oldModel = n.model;
+    n.model = DATA.models[st.key] = e.model;
+    st.provider = e.provider || (isCodex(st) ? 'codex' : 'claude');
+    (DATA.conversationProviders ||= {})[st.key] = st.provider;
+    n.title = assistantName(st);
+    if (oldName !== n.title) st.auth = null;
+    emptyChat(st);
+    if (isCur(st)) {
+      setModel(st);
+      if (oldModel !== n.model || oldName !== n.title) {
+        Editor.agentChanged?.(st.ch.id, st.ep);
+        renderPage();
+      }
+    }
+    if (st.ch.id === cur && tab === 'episodes' && isCh(cur)) paintHomeCopy(DATA.channels.find(c => c.id === cur));
+    setTally(st);
+  },
   user(st, e) { addMsg(st, md(e.text), 'msg user' + (e.hist ? ' hist' : '')); },
   attached(st, e) { addMsg(st, esc(I18N.t(`Conversa aberta de ${e.cwd.split(/[\\/]/).filter(Boolean).pop()}. As mensagens mais claras abaixo são o fim dela.`)), 'sep'); },
   text(st, e) {
@@ -442,6 +515,10 @@ const H = {
     if (store.get('ss.ep.' + st.ch.id) === '') store.set('ss.ep.' + st.ch.id, e.slug);
     if (OPEN.has(st.key)) { const a = [...OPEN].map(x => x === st.key ? e.k : x); OPEN.clear(); a.forEach(x => OPEN.add(x)); keepOpen(); }
     if (TP[st.key]) { TP[e.k] = TP[st.key]; delete TP[st.key]; store.set('ss.tabpg', TP); }
+    DATA.models[e.k] = st.nodes.get('claude').model;
+    delete DATA.models[st.key];
+    (DATA.conversationProviders ||= {})[e.k] = st.provider;
+    delete DATA.conversationProviders[st.key];
     st.ep = e.slug; st.key = e.k;
     refresh().then(() => { loadAssets(st); paint(); });
   },
@@ -458,7 +535,7 @@ function attention(st, e) {
   const box = $('#toasts');
   box.querySelector(`[data-k="${CSS.escape(st.key)}"]`)?.remove();
   box.insertAdjacentHTML('beforeend', `<div class="toast" data-k="${esc(st.key)}"><span class="toast-dot" aria-hidden="true"></span>
-    <button class="toast-go" title="Abrir ${esc(st.ch.name)} · ${esc(epName(st))}">${esc(epName(st))}: o Claude espera você</button>
+    <button class="toast-go" title="Abrir ${esc(st.ch.name)} · ${esc(epName(st))}">${esc(epName(st))}: ${esc(assistantText('o Claude espera você', st))}</button>
     <button class="toast-x ghost icon" aria-label="Fechar aviso"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`);
   const t = box.lastElementChild;
   setTimeout(() => t.remove(), 20000);
@@ -615,9 +692,9 @@ function closeTab(k) {
 // waiting for you (a request, or a step that needs your OK) > render % > working > nothing
 function tabState(st) {
   const s = st.ep && STAT[st.ch.id]?.[st.ep], b = busy(st);
-  if (b === 'wait') return ['wait', 'o Claude espera você'];
+  if (b === 'wait') return ['wait', assistantText('o Claude espera você', st)];
   if (s?.render) return ['render', renderText(s.render), pctOf(s.render)];
-  if (b === 'running') return ['running', 'o Claude está trabalhando'];
+  if (b === 'running') return ['running', assistantText('o Claude está trabalhando', st)];
   if (s && !s.delivered && Object.values(stepStates(s, st.ep, st.ch.id)).includes('wait')) return ['wait', 'espera o seu OK'];
   return [''];
 }
@@ -645,7 +722,7 @@ function renderTabs() {
         <span class="tab-av" aria-hidden="true"><svg viewBox="0 0 24 24">${TIC[kind]}</svg></span>
         <span class="tab-name"><span class="sr">${esc(st.ch.name)}: </span>${tabLabel(st)}${word ? `<span class="sr">, ${esc(word)}</span>` : ''}</span>
         <span class="tab-st" aria-hidden="true">${c === 'render' && pct !== null ? pct + '%' : ''}</span></button>
-      <button class="tab-x" tabindex="${me ? 0 : -1}" aria-label="Fechar a aba ${name}" title="Fechar a aba (Ctrl+W). O Claude continua; o episódio segue no menu ao lado do nome.">${XIC}</button></div>`;
+      <button class="tab-x" tabindex="${me ? 0 : -1}" aria-label="Fechar a aba ${name}" title="${esc(assistantText('Fechar a aba (Ctrl+W). O Claude continua; o episódio segue no menu ao lado do nome.', st))}">${XIC}</button></div>`;
   }).join(''));
   if (had && !box.contains(document.activeElement)) (box.querySelector(`.tab[data-k="${CSS.escape(had)}"] .tab-go`) || box.querySelector('.tab.on .tab-go'))?.focus();
   const a = box.querySelector('.tab.on');  // keep the active tab in view
@@ -770,7 +847,7 @@ function showConv() {
   sideAll();
   for (const s of Object.values(S)) s.msgs.hidden = s !== st;
   openEp(st); loadAssets(st);
-  setModel(st.nodes.get('claude').model);
+  setModel(st);
   $('#effort').value = st.effort || DATA.efforts?.[st.key] || 'high';
   $('#cost').textContent = spentText(st);
   input.value = st.draft;
@@ -1057,9 +1134,9 @@ function ovClaude(st) {
   const el = $('#ov-reply');
   if (!el) return;
   const [c] = claudeWord(st), p = Object.values(st.perms)[0], r = st.lastReply;
-  const head = c === 'wait' ? '<span class="tally wait">O Claude espera você</span>'
+  const head = c === 'wait' ? `<span class="tally wait">${esc(assistantText('O Claude espera você', st))}</span>`
     : c === 'running' ? `<span class="tally running">${esc(st.doing === 'Parando' ? 'Parando' : 'Trabalhando')}… <span class="rp-time"></span></span>`
-    : `<span class="tally${st.status === 'idle' ? ' idle' : ''}">Claude${r ? ` · ${rel(r.t)}` : ''}</span>`;
+    : `<span class="tally${st.status === 'idle' ? ' idle' : ''}">${esc(assistantName(st))}${r ? ` · ${rel(r.t)}` : ''}</span>`;
   const body = c === 'wait' ? (p.tool === 'AskUserQuestion' ? p.input?.questions?.[0]?.question || 'Tem uma pergunta para você.' : permSay(st, p))
     : c === 'running' ? '' : r ? plain(r.text) : 'Ainda sem resposta nesta conversa.';
   setHtml(el, `<div class="rp-head">${head}<button class="ghost small rp-open" data-chat>${c === 'wait' ? 'Responder' : 'Ver conversa'}</button></div>`
@@ -1165,9 +1242,9 @@ const ARROW = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M
 function actHtml(a) {
   if (!a) return '';
   const attr = { approve: `data-approve="${a.gate}"`, go: `data-go="${a.go}"`, say: `data-say="${esc(a.text)}"`, ask: `data-ask="${a.ask}"` }[a.kind];
-  const cap = a.kind === 'say' ? `<span class="act-cap">${a.why ? esc(a.why) : `Envia ao Claude: “${esc(a.text)}”`}</span>`
-    : a.kind === 'approve' && (a.why || AFTER_OK[a.gate]) ? `<span class="act-cap">${esc(a.why || AFTER_OK[a.gate])}</span>` : '';
-  return `<button class="primary act" ${attr}${a.why ? ` disabled title="${esc(a.why)}"` : ''}>${esc(a.label)}${a.kind === 'go' || a.kind === 'say' ? ARROW : ''}</button>${cap}`;
+  const cap = a.kind === 'say' ? `<span class="act-cap">${a.why ? esc(assistantText(a.why)) : esc(assistantText('Envia ao Claude: “{}”').replace('{}', () => a.text))}</span>`
+    : a.kind === 'approve' && (a.why || AFTER_OK[a.gate]) ? `<span class="act-cap">${esc(assistantText(a.why || AFTER_OK[a.gate]))}</span>` : '';
+  return `<button class="primary act" ${attr}${a.why ? ` disabled title="${esc(assistantText(a.why))}"` : ''}>${esc(assistantText(a.label))}${a.kind === 'go' || a.kind === 'say' ? ARROW : ''}</button>${cap}`;
 }
 const setHtml = (el, h) => { if (el && el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; } };  // keeps focus when nothing changed
 // redrawn on every status change, apart from the page, so a playing video is never cut
@@ -1190,7 +1267,7 @@ function renderBar() {
     : 'Esta etapa ainda não terminou. Fale com o Claude no chat.';
   const back = i > 0 ? btn('ghost back', `data-go="${STEPS[i - 1].id}"`, `<span aria-hidden="true">←</span> ${STEPS[i - 1].label}`)
     : btn('ghost back', 'data-go="ov"', '<span aria-hidden="true">←</span> Visão geral');
-  setHtml(bar, `<div class="pbar-in">${back}<div class="pbar-act">${a ? actHtml(a) : `<span class="act-note">${esc(note)}</span>`}</div></div>`);
+  setHtml(bar, `<div class="pbar-in">${back}<div class="pbar-act">${a ? actHtml(a) : `<span class="act-note">${esc(assistantText(note, st))}</span>`}</div></div>`);
 }
 const copyBox = (h, t) => `<div class="infobox"><h3>${h}</h3><div class="info-txt">${esc(t)}<button class="ghost small copy">${I18N.t('Copiar')}</button></div></div>`;
 const vcard = (f, title) => `<div class="vcard"><div class="vcard-h"><strong>${esc(title)}</strong><span>${hm(f.at)}</span></div>${vid(f)}</div>`;
@@ -1285,7 +1362,7 @@ function renderPage(force) {
   if (!st || tab !== 'studio') return;
   if (scr.key !== st.key) Object.assign(scr, { key: st.key, file: null, editing: false, msg: '' });
   const es = epStat();
-  const sig = JSON.stringify([page, st.key, es && [es.done, es.next, es.render, es.yt, es.gates], chMode(st.ch.id), st.assetSig, scr.file, scr.editing, scr.msg]);
+  const sig = JSON.stringify([page, st.key, assistantName(st), es && [es.done, es.next, es.render, es.yt, es.gates], chMode(st.ch.id), st.assetSig, scr.file, scr.editing, scr.msg]);
   if (!force && sig === pg.dataset.sig) return;
   // a status poll must not cut a playing video or an edit in progress
   if (!force && ((scr.editing && page === 'script') || [...pg.querySelectorAll('video, audio')].some(m => !m.paused) || document.activeElement?.matches('#page [data-why-text]'))) return;
@@ -1302,8 +1379,8 @@ function renderPage(force) {
 function ovHtml(st, es, F, SS, info) {
   if (anEp(st.ep)) return window.anHtml?.(st) || '';
   if (!st.ep) return `<div class="ov-empty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z"/></svg>
-    <h2>Episódio novo</h2><p>Converse com o Claude no chat: ele propõe ideias, você escolhe uma e as etapas aparecem aqui.</p>
-    ${btn('primary', 'data-ask="idea"', 'Pedir ideias ao Claude')}</div>`;
+    <h2>Episódio novo</h2><p>${assistantMarkup('Converse com o Claude no chat: ele propõe ideias, você escolhe uma e as etapas aparecem aqui.', st)}</p>
+    ${btn('primary', 'data-ask="idea"', assistantMarkup('Pedir ideias ao Claude', st))}</div>`;
   const v = F.main[0], cur = STEPS.find(s => SS[s.id] === 'cur' || SS[s.id] === 'wait'), i = STEPS.indexOf(cur);
   let now, more = '', proof = '';
   if (es?.render) now = renderText(es.render);
@@ -1334,7 +1411,7 @@ function ovHtml(st, es, F, SS, info) {
         <p class="vcap" title="${esc(tip(v))}"><span>${vname}</span><span>${rel(v.at)}</span></p>` : '<div class="ph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>O vídeo aparece aqui depois do Teste.</span></div>'}</div>
       <div class="ov-main">
         <div class="ov-title"><div class="ov-more">${moreMenu('o-' + st.key, mItem('data-open="folder"', 'Abrir pasta') + '<hr>' + mItem('data-del-ep', 'Excluir episódio', 'danger'))}</div><p class="eyebrow" title="${esc(where)}">${esc(st.ch.name)}</p><h2>${esc(info?.title || st.ep.replace(/_/g, ' '))}</h2></div>
-        <div class="now${cur && SS[cur.id] === 'wait' ? ' wait' : ''}${r ? ' live' : ''}"><span class="now-label">Agora${cur && SS[cur.id] === 'wait' ? ' <span class="pg-state wait">Espera você</span>' : ''}</span><p class="now-text">${esc(now)}</p>${proof}${bar}
+        <div class="now${cur && SS[cur.id] === 'wait' ? ' wait' : ''}${r ? ' live' : ''}"><span class="now-label">Agora${cur && SS[cur.id] === 'wait' ? ' <span class="pg-state wait">Espera você</span>' : ''}</span><p class="now-text">${assistantMarkup(now, st)}</p>${proof}${bar}
           <div class="acts"><div id="ov-act" class="act-wrap"></div>${more}</div>
           <div id="ov-reply" class="ov-reply"></div></div>
         <section><h3>Etapas</h3><ol class="sum" aria-label="Etapas">${rows}</ol></section>
@@ -1351,16 +1428,16 @@ function stepHtml(st, es, F, SS, info) {
   const n = STEPS.indexOf(s) + 1, c = STEPS.find(x => SS[x.id] === 'cur' || SS[x.id] === 'wait');
   const sum = s.id === 'idea' ? null : stepSum(s.id, es, F, info);  // the Ideia page shows the title itself
   const by = state === 'done' && gateBy(es, s.gate), mine = s.gate && es?.next === s.gate && !youApprove(st.ch.id, s.gate);
-  const word = by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : mine ? 'O Claude aprova' : STATE_WORD[state];
-  const head = (acts = '') => `<header class="pg-head"><div><p class="eyebrow">Etapa ${n} de ${STEPS.length}${sum && !sum.faint ? ` · <span${sum.title ? ` title="${esc(sum.title)}"` : ''}>${sumHtml(sum)}</span>` : ''}</p><h2>${s.label} <span class="pg-state ${mine ? 'cur' : state}">${word}</span></h2><p>${s.desc}</p>${state !== 'done' && chMode(st.ch.id) === 'review' ? `<p class="pg-you">${s.you}</p>` : ''}</div><div class="pg-acts">${acts}</div></header>${flowHtml(st, s, es)}`;
+  const word = by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : mine ? assistantMarkup('O Claude aprova', st) : STATE_WORD[state];
+  const head = (acts = '') => `<header class="pg-head"><div><p class="eyebrow">Etapa ${n} de ${STEPS.length}${sum && !sum.faint ? ` · <span${sum.title ? ` title="${esc(sum.title)}"` : ''}>${sumHtml(sum)}</span>` : ''}</p><h2>${s.label} <span class="pg-state ${mine ? 'cur' : state}">${word}</span></h2><p>${assistantMarkup(s.desc, st)}</p>${state !== 'done' && chMode(st.ch.id) === 'review' ? `<p class="pg-you">${assistantMarkup(s.you, st)}</p>` : ''}</div><div class="pg-acts">${acts}</div></header>${flowHtml(st, s, es)}`;
   // an empty later step points back to where the episode is now
   const toCur = state === 'todo' && c ? btn('', `data-go="${c.id}"`, `Ver a etapa atual: ${c.label}`) : '';
-  if (s.id === 'idea') return `<div class="pg">${head(btn(st.ep ? '' : 'primary', 'data-ask="idea"', 'Pedir ideias ao Claude'))}
-    ${info ? copyBox('Título', info.title) + copyBox('Descrição', info.desc || 'Sem descrição ainda.') : empty('Ainda sem título nem descrição. Peça ideias ao Claude: ele propõe algumas e você escolhe no chat.')}</div>`;
-  if (!st.ep) return `<div class="pg">${head()}${empty('Esta etapa abre quando o Claude criar a pasta do episódio.', btn('', 'data-go="idea"', 'Começar pela Ideia'))}</div>`;
+  if (s.id === 'idea') return `<div class="pg">${head(btn(st.ep ? '' : 'primary', 'data-ask="idea"', assistantMarkup('Pedir ideias ao Claude', st)))}
+    ${info ? copyBox('Título', info.title) + copyBox('Descrição', info.desc || 'Sem descrição ainda.') : empty(assistantMarkup('Ainda sem título nem descrição. Peça ideias ao Claude: ele propõe algumas e você escolhe no chat.', st))}</div>`;
+  if (!st.ep) return `<div class="pg">${head()}${empty(assistantMarkup('Esta etapa abre quando o Claude criar a pasta do episódio.', st), btn('', 'data-go="idea"', 'Começar pela Ideia'))}</div>`;
   if (s.id === 'script') {
     const f = F.script.find(x => x.name === scr.file) || F.script[0];
-    if (!f) return `<div class="pg">${head()}${empty('Ainda sem roteiro. O Claude escreve depois que você escolhe a ideia.', btn('', 'data-ask="script"', 'Pedir o roteiro ao Claude'))}</div>`;
+    if (!f) return `<div class="pg">${head()}${empty(assistantMarkup('Ainda sem roteiro. O Claude escreve depois que você escolhe a ideia.', st), btn('', 'data-ask="script"', assistantMarkup('Pedir o roteiro ao Claude', st)))}</div>`;
     scr.file = f.name;
     const can = editable(st, f), nx = nextName(f, F.script);
     const later = [['Voz', F.step.voice], ['Teste', F.step.test], ['Final', F.finals]].filter(([, x]) => x.length).map(([n]) => n);
@@ -1368,8 +1445,8 @@ function stepHtml(st, es, F, SS, info) {
     const acts = scr.editing ? '' : (can ? btn('', 'id="scr-edit"', 'Editar') : '') + btn('', 'data-ask="change"', 'Pedir mudança');
     const body = scr.editing
       ? `<textarea id="scr-area" aria-label="Texto do roteiro" spellcheck="false"></textarea>
-        <p class="scr-warn">Salvar cria <strong>${esc(nx.name)}</strong> ao lado de ${esc(f.name)}, sem apagar nada, e avisa o Claude no chat.
-        ${later.length ? `Isso vai refazer: ${later.join(', ')}. O Claude pergunta antes de gastar créditos (voz paga, render final).` : 'Nenhuma etapa depois do roteiro foi feita ainda.'}</p>
+        <p class="scr-warn">Salvar cria <strong>${esc(nx.name)}</strong> ao lado de ${esc(f.name)}, ${assistantMarkup('sem apagar nada, e avisa o Claude no chat.', st)}
+        ${later.length ? assistantMarkup(`Isso vai refazer: ${later.join(', ')}. O Claude pergunta antes de gastar créditos (voz paga, render final).`, st) : 'Nenhuma etapa depois do roteiro foi feita ainda.'}</p>
         <div class="pg-acts">${btn('ghost', 'id="scr-cancel"', 'Cancelar')}${btn('primary', 'id="scr-save"', `Salvar como v${nx.v}`)}</div>`
       : `<div id="scr-text" class="scr-text scr-doc">Carregando…</div>${can ? '' : '<p class="pg-note">Este formato não é editado aqui. Use Pedir mudança.</p>'}`;
     return `<div class="pg">${head(acts)}<div class="scr-bar">${pick}${scr.msg ? `<span class="scr-msg" role="status">${esc(scr.msg)}</span>` : ''}</div>${body}</div>`;
@@ -1385,7 +1462,7 @@ function stepHtml(st, es, F, SS, info) {
   if (s.id === 'test') {
     const vids = F.tests.length ? `<section><h3>Vídeos de teste</h3><div class="vgrid">${F.tests.map((f, i) => vcard(f, `Teste ${F.tests.length - i}`)).join('')}</div></section>` : '';
     const stills = F.stills.length ? `<section id="stills">${stillsHtml(st, F.stills)}</section>` : '';
-    return `<div class="pg">${head(F.tests[0] ? btn('', `data-editor="${esc(F.tests[0].path)}" title="Assista o teste mais novo e deixe notas para o Claude"`, 'Revisar') : '')}${vids + stills || empty('Ainda sem teste. Depois da voz, o Claude solta quadros para conferir o enquadramento e renderiza um teste em 30%.', toCur)}</div>`;
+    return `<div class="pg">${head(F.tests[0] ? btn('', `data-editor="${esc(F.tests[0].path)}" title="${esc(assistantText('Assista o teste mais novo e deixe notas para o Claude', st))}" data-assistant-title="Assista o teste mais novo e deixe notas para o Claude"`, 'Revisar') : '')}${vids + stills || empty(assistantMarkup('Ainda sem teste. Depois da voz, o Claude solta quadros para conferir o enquadramento e renderiza um teste em 30%.', st), toCur)}</div>`;
   }
   if (s.id === 'post') return `<div class="pg">${head()}${es?.delivered || es?.yt ? '<section id="ov-yt" class="ov-yt"></section>' : empty('O vídeo é postado depois da entrega do final.', toCur)}
     ${info ? copyBox('Título', info.title) + copyBox('Descrição', info.desc || 'Sem descrição ainda.') : ''}</div>`;
@@ -1397,11 +1474,11 @@ function stepHtml(st, es, F, SS, info) {
 function flowHtml(st, s, es) {
   const rows = s.stages.map(id => {
     const g = stageOf(id), k = es?.done.includes(id) ? 'done' : es?.next === id ? 'cur' : 'todo', by = k === 'done' && gateBy(es, id);
-    const who = g?.gate && (by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : k === 'cur' ? (youApprove(st.ch.id, id) ? 'Esperando você' : 'O Claude aprova') : '');
-    return g ? `<li class="${k}"><span class="sdot" aria-hidden="true"></span><span class="fl-t"><strong>${esc(g.label)}</strong>${who ? ` <em>${who}</em>` : ''}<span>${esc(g.desc)}</span></span></li>` : '';
+    const who = g?.gate && (by ? (by === 'claude' ? 'Aprovado pelo Claude' : by === 'codex' ? 'Aprovado pelo ChatGPT' : 'Aprovado por você') : k === 'cur' ? (youApprove(st.ch.id, id) ? 'Esperando você' : assistantMarkup('O Claude aprova', st)) : '');
+    return g ? `<li class="${k}"><span class="sdot" aria-hidden="true"></span><span class="fl-t"><strong>${esc(g.label)}</strong>${who ? ` <em>${who}</em>` : ''}${assistantMarkup(g.desc, st)}</span></li>` : '';
   }).join('');
   const n = STEPS[STEPS.indexOf(s) + 1];
-  return rows || n ? `<section class="flow">${rows ? `<ol>${rows}</ol>` : ''}${n ? `<p class="flow-next"><span>Depois:</span> <strong>${n.label}</strong> <span>${n.desc}</span></p>` : ''}</section>` : '';
+  return rows || n ? `<section class="flow">${rows ? `<ol>${rows}</ol>` : ''}${n ? `<p class="flow-next"><span>Depois:</span> <strong>${n.label}</strong> ${assistantMarkup(n.desc, st)}</p>` : ''}</section>` : '';
 }
 
 // Teste page: the loose frames with ✓/✗ (window.Stills in editor.js) and one button that sends the ratings to Claude
@@ -1412,7 +1489,7 @@ function stillsHtml(st, files) {
     <div class="sgrid">${files.map(f => `<div class="still${Stills.cls(f, R[f.name])}" data-name="${esc(f.name)}">
       <button class="still-t" data-editor="${esc(f.path)}" aria-label="Abrir ${esc(f.name)} no Revisar" title="${esc(f.name)}: abrir no Revisar"><img src="${thumb(f)}" alt="" loading="lazy">${Stills.badge(f, R[f.name])}</button>
       ${Stills.controls(f, R[f.name])}</div>`).join('')}</div>
-    <div class="st-send">${btn('primary', `id="st-send"${n.unsent ? '' : ' disabled'} title="Uma mensagem na conversa deste episódio: o que refazer e o que está aprovado"`, `Mandar avaliação ao Claude (${n.unsent})`)}<span class="st-msg" role="status">${esc(stillMsg)}</span></div>`;
+    <div class="st-send">${btn('primary', `id="st-send"${n.unsent ? '' : ' disabled'} title="Uma mensagem na conversa deste episódio: o que refazer e o que está aprovado"`, assistantMarkup(`Mandar avaliação ao Claude (${n.unsent})`, st))}<span class="st-msg" role="status">${esc(stillMsg)}</span></div>`;
 }
 let stillMsg = '';
 function paintStills() {
@@ -1487,7 +1564,7 @@ async function pageClick(e) {
     try { r = await api('/api/script_save', { base: f.path, text }); j = await r.json(); } catch {}
     if (!r?.ok) { save.disabled = false; $('.scr-warn').insertAdjacentHTML('beforeend', `<br><strong class="err">Não salvou: ${esc(j.error || 'sem resposta do app')}.</strong>`); return; }
     const name = j.file.split(/[\\/]/).pop();
-    Object.assign(scr, { editing: false, file: name, msg: `Salvo como ${name}. O Claude foi avisado no chat.` });
+    Object.assign(scr, { editing: false, file: name, msg: `Salvo como ${name}. ${assistantText('O Claude foi avisado no chat.', st)}` });
     if (document.body.classList.contains('chat-off')) chatOff(false);
     await loadAssets(st); renderPage(true);
   }
@@ -1501,18 +1578,17 @@ async function refresh() {
   track();
   const ch = DATA.channels.find(c => c.id === cur);
   const fresh = ch && (store.get('ss.ep.' + ch.id) === '' || DATA.fresh?.includes(ch.id)) ? `<article class="ep erow fresh"><div class="poster"></div>
-    <div class="erow-t"><h3>Episódio novo</h3><p class="st">Em conversa com o Claude. Ganha nome e etapas quando ele criar a pasta do episódio.</p></div><span></span>
+    <div class="erow-t"><h3>Episódio novo</h3><p class="st"></p></div><span></span>
     <div class="acts"><button class="to-studio small">Abrir</button><button class="ghost small fresh-del">Excluir</button></div></article>` : '';
   const wait = !!ch?.study && ch.study.state !== 'ready';  // a new channel before its skill: the style card, no episodes yet
   if (ch) {
     $('#new-ep').disabled = wait;
-    $('#new-ep').title = wait ? 'Disponível depois que você aprovar o estilo e o Claude escrever a skill do canal' : 'Começa uma conversa nova para um episódio novo neste canal';
+    $('#new-ep').title = 'Começa uma conversa nova para um episódio novo neste canal';
   }
-  renderStudy(ch);
   if (ch && tab === 'episodes' && !dragged) {
     const posted = ch.episodes.filter(e => e.posted);
     $('#eplist').dataset.ch = ch.id; $('#eplist').innerHTML = fresh + ch.episodes.filter(e => !e.posted).map(e => epCard(ch, e, true)).join('')
-      || (wait ? '' : '<div class="empty-state none"><h3>Nenhum episódio ainda</h3><p>Crie o primeiro. O Claude começa pela ideia e espera o seu OK em cada etapa.</p><button class="primary" data-new-ep>Criar episódio</button></div>');
+      || (wait ? '' : '<div class="empty-state none"><h3>Nenhum episódio ainda</h3><p></p><button class="primary" data-new-ep>Criar episódio</button></div>');
     $('#postados').hidden = !posted.length;
     $('#eplist-posted').innerHTML = posted.map(e => epCard(ch, e, true)).join('');
     $('#postados summary span').textContent = posted.length;
@@ -1522,9 +1598,18 @@ async function refresh() {
     $('#episodes .sec-h').hidden = wait;
     window.paintTools?.(); window.paintViews?.(); window.ytStats?.(ch.id);
   }
+  if (ch) paintHomeCopy(ch); else renderStudy(ch);
   prodPaint();
   watchPosters();
   paint();
+}
+function paintHomeCopy(ch) {
+  const fresh = $('#eplist .fresh .st'), empty = $('#eplist .empty-state p');
+  const next = conversationIdentity(ch, null), style = conversationIdentity(ch, '_style');
+  if (fresh) fresh.textContent = assistantText('Em conversa com o Claude. Ganha nome e etapas quando ele criar a pasta do episódio.', next);
+  if (empty) empty.textContent = assistantText('Crie o primeiro. O Claude começa pela ideia e espera o seu OK em cada etapa.', next);
+  if (ch.study && ch.study.state !== 'ready') $('#new-ep').title = assistantText('Disponível depois que você aprovar o estilo e o Claude escrever a skill do canal', style);
+  renderStudy(ch);
 }
 // ---------- Produção: every episode of every channel, by where it is: in production, ready to post, on YouTube ----------
 const SEGS = [['make', 'Em produção'], ['ready', 'Prontos para postar'], ['yt', 'No YouTube']];
@@ -1594,7 +1679,7 @@ function renderStudy(ch) {
   const [c, word, help] = STUDY[s.state] || STUDY.studying;
   setHtml(box, `<details class="study"${s.state === 'ready' ? '' : ' open'}>
     <summary><span class="eyebrow">Estilo</span><strong>${esc(ch.name)}</strong><span class="pg-state ${c}">${word}</span><span class="study-tg"><span>Ver estilo</span><span>Ocultar</span></span></summary>
-    <p class="study-help">${help}</p>
+    <p class="study-help">${esc(assistantText(help, conversationIdentity(ch, '_style')))}</p>
     ${s.frames.length ? `<div class="study-frames">${s.frames.map(f => `<a href="${esc(f.url)}" target="_blank" title="${esc(f.name)}"><img src="${esc(thumb(f))}" alt="${esc(f.name)}" loading="lazy"></a>`).join('')}</div>` : ''}
     ${s.md.trim() ? `<div class="study-doc">${mdDoc(s.md)}</div>` : ''}
     <div class="study-acts"><button class="ghost" data-study="del">Excluir estilo</button><button class="ghost" data-study="chat">Ver conversa</button>${s.state === 'waiting' ? '<button class="primary" data-study="ok">Aprovar estilo</button>' : ''}</div>
@@ -1622,7 +1707,7 @@ async function delChannel(ch) {  // also "Excluir marca" (simple.js)
 }
 // "Excluir" on the "Episódio novo" card: drops the new episode's conversation (as "Nova conversa" does)
 async function delFresh(ch) {
-  if (!confirm(I18N.t('Excluir o episódio novo? A conversa dele com o Claude é descartada.'))) return;
+  if (!confirm(assistantText('Excluir o episódio novo? A conversa dele com o Claude é descartada.', conversationIdentity(DATA.channels.find(c => c.id === ch), null)))) return;
   await post('/api/reset', { ch, ep: 'new' }).catch(() => null);
   store.set('ss.ep.' + ch, null);
   if (OPEN.has(ch + ':new')) closeTab(ch + ':new');

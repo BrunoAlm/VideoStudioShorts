@@ -31,7 +31,7 @@ window.ChannelSettings = (() => {
     const models = P.models.filter(m => mine.provider !== 'claude');
     d().querySelector('.cs-body').innerHTML = `
       <section><h3>Inteligência artificial</h3>
-        <p class="cs-note">Quem faz os vídeos deste canal. O Claude usa o seu plano; os outros usam a chave de cada serviço, colocada em Configuração.</p>
+        <p class="cs-note">Serviço padrão para as novas conversas do canal. Claude e ChatGPT (Codex) usam suas assinaturas. Os demais usam a chave de cada serviço, colocada em Configuração.</p>
         <div class="cs-row"><select data-cs="provider" aria-label="Serviço de IA">${Object.entries(p.providers).map(([id, x]) =>
           `<option value="${id}" ${id === mine.provider ? 'selected' : ''}>${esc(x.label)}${x.experimental ? ' (experimental)' : ''}</option>`).join('')}</select>
           ${models.length ? `<select data-cs="model" aria-label="Modelo">${models.map(m => `<option ${m === mine.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` : ''}</div>

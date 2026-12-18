@@ -97,9 +97,13 @@ def env(ch_id, base, rt=None):
                 "ANTHROPIC_API_KEY": ""} | {s: m for s in SLOTS}  # "" and not unset: else Claude Code tries its own login
 
 
+def channel_settings():
+    return {c: {**v, "experimental": PROVIDERS[v["provider"]]["experimental"]} for c, v in _load().items() if v.get("provider") in PROVIDERS}
+
+
 def state():
     """For the page: the providers, each channel's choice and which keys are set. Never a key's value."""
     have = config.load_keys()
     return {"providers": {i: {k: v for k, v in P.items() if k != "base_url"} | {"key_set": bool(P["key"] and (have.get(P["key"]) or os.environ.get(P["key"])))}
                           for i, P in PROVIDERS.items()},
-            "channels": {c: {**v, "experimental": PROVIDERS[v["provider"]]["experimental"]} for c, v in _load().items() if v.get("provider") in PROVIDERS}}
+            "channels": channel_settings()}

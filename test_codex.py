@@ -87,6 +87,14 @@ assert started[1].cmd[1:4] == ["exec", "resume", s.session_id] and "SKILL.md" no
 slow.hold = True; s.say("a"); s.say("b"); s.say("c"); slow.release(); wait_idle(s)
 assert len(started) == 4 and "b\n\nc" in started[3].stdin_text
 assert json.load(open(os.path.join(EP, "episode.json"))) == {"series": "demo", "slug": "fox", "title": "Raposa", "agent": {"runtime": "codex", "model": "default"}}
+# Selecting another model during a turn changes the next launch, while this turn keeps its own model record.
+slow.ev.clear(); slow.hold = True; s.say("old model")
+s.set_model("codex:gpt-5.5"); slow.release(); wait_idle(s)
+assert json.load(open(os.path.join(EP, "episode.json")))["agent"]["model"] == "default"
+s.say("new model"); wait_idle(s)
+assert started[-1].cmd[started[-1].cmd.index("-m") + 1] == "gpt-5.5"
+assert json.load(open(os.path.join(EP, "episode.json")))["agent"]["model"] == "gpt-5.5"
+s.set_model("codex:default")
 # a transient top-level error, then the turn completes: one result, not an error, with its tokens
 n = len(sessions.bus.history)
 t0 = list(s.tok); slow.lines = ['{"type":"error","message":"Reconnecting... 1/5"}\n', '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}\n']; s.say("x"); wait_idle(s)
@@ -140,10 +148,25 @@ s = sessions.conv("demo", "fox"); routes.s_model({"model": "opus"}, s)
 assert type(sessions.convs["demo:fox"]).__name__ == "Claude" and sessions.agent_get("demo:fox")["runtime"] == "claude"
 assert "demo:fox" not in sessions.epconv() and sessions.convs["demo:fox"].model == "opus" and not sessions.convs["demo:fox"].session_id
 assert any(e.get("ev") == "text" and "Claude" in e["text"] and "ChatGPT" in e["text"] for e in emitted(s))
-s = sessions.convs["demo:fox"]; routes.s_model({"model": "codex:gpt-5.5"}, s)
+s = sessions.convs["demo:fox"]
+r = routes.s_model({"model": "sonnet"}, s)
+assert r == {"ok": True, "model": "sonnet", "provider": "claude", "experimental": False}
+assert sessions.agent_get("demo:fox") == {"runtime": "claude", "model": "sonnet"}
+assert emitted(s)[-1] == emitted(s)[-1] | {"ev": "model", "model": "sonnet", "provider": "claude"}
+r = routes.s_model({"model": "codex:gpt-5.5"}, s)
 c2 = sessions.convs["demo:fox"]; assert type(c2).__name__ == "Codex" and c2.model == "codex:gpt-5.5"
+assert r == {"ok": True, "model": "codex:gpt-5.5", "provider": "codex", "experimental": True}
+assert emitted(c2)[-1] == emitted(c2)[-1] | {"ev": "model", "model": "codex:gpt-5.5", "provider": "codex"}
 assert sessions.agent_get("demo:fox") == {"runtime": "codex", "model": "gpt-5.5"}
-routes.s_model({"model": "codex:default"}, c2); assert sessions.convs["demo:fox"] is c2 and c2.model == "codex:default"  # same agent: just the model
+providers.set("demo", "codex", "gpt-5.5")
+r = routes.s_model({"model": "codex:default"}, c2); assert sessions.convs["demo:fox"] is c2 and c2.model == "codex:default"  # same agent: just the model
+assert r == {"ok": True, "model": "codex:default", "provider": "codex", "experimental": True}
+assert sessions.agent_get("demo:fox") == {"runtime": "codex", "model": "default"}
+assert providers.model("demo") == "gpt-5.5"  # a chat's choice is independent of the channel default
+sessions.convs.clear(); c2 = sessions.conv("demo", "fox"); assert c2.model == "codex:default"
+assert codex.Codex(C).model == "codex:gpt-5.5"  # a fresh Codex with no explicit choice uses the channel default
+assert emitted(c2)[-1] == emitted(c2)[-1] | {"ev": "model", "model": "codex:default", "provider": "codex"}
+providers.set("demo", "claude")
 # a saved model wins over the last chat's: fox reopens on gpt-5.5 next to a Codex on codex:default
 sessions.convs.clear(); sessions.agent_set("demo:fox", "codex", "gpt-5.5")
 os.makedirs(os.path.join(C["cwd"], "owl")); sessions.agent_set("demo:owl", "codex", "default")

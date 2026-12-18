@@ -107,8 +107,8 @@ class Codex(sessions.Claude):
     """Codex CLI: one `codex exec` process per turn, the next one resumes its thread. Messages sent during a turn wait in
     self.queue and go together as the next turn. No permission asks: it runs sandboxed to the channel's folders."""
     RUNTIME = "codex"
-    def __init__(self, ch, ep=None, model="codex:default", effort="high"):
-        if not str(model).startswith("codex:") or model == "codex:default":
+    def __init__(self, ch, ep=None, model=None, effort="high"):
+        if not str(model).startswith("codex:"):
             model = "codex:" + ((providers.model(ch["id"]) or "default") if providers.runtime(ch["id"]) == "codex" else "default")
         super().__init__(ch, ep, model, effort)
         self.queue, self.tlock = [], threading.Lock()  # tlock: "is a turn running / start one" is one step
@@ -144,6 +144,7 @@ class Codex(sessions.Claude):
     def _turn(self, text):
         """Start one codex process for text; self.running is already True. Any failure ends the turn here, never stuck."""
         err = os.path.join(config.LOGS, "codex.stderr.log")
+        model = self.model[6:]
         self.t0 = time.time()
         try:
             first = not self.session_id
@@ -152,7 +153,7 @@ class Codex(sessions.Claude):
             os.makedirs(config.LOGS, exist_ok=True)
             pos = os.path.getsize(err) if os.path.isfile(err) else 0
             with open(err, "a", encoding="utf-8") as fe:
-                p = subprocess.Popen(argv(self.session_id, self.model[6:], self._roots()),
+                p = subprocess.Popen(argv(self.session_id, model, self._roots()),
                                      cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe,
                                      creationflags=sessions.NOWIN, text=True, encoding="utf-8", errors="replace")
         except Exception as e:  # codex missing, a key-needing provider, a bad cwd, a broken prompt
@@ -164,11 +165,12 @@ class Codex(sessions.Claude):
         self.proc, self.provider = p, providers.get(self.ch["id"])
         if first: self.emit(ev="text", agent=None, text=config.L(*NOTICE))
         self.emit(ev="status", state="running", **self._prov())
-        threading.Thread(target=self._read, args=(p, pos), daemon=True).start()
+        threading.Thread(target=self._read, args=(p, pos, model), daemon=True).start()
         try: p.stdin.write(stdin); p.stdin.close()  # `codex exec ... -` reads the prompt to EOF
         except OSError: pass
 
-    def _read(self, proc, pos=0):
+    def _read(self, proc, pos=0, model=None):
+        model = model or self.model[6:]
         done = False  # one result per turn, whatever codex sends
         with open(os.path.join(config.LOGS, "codex.jsonl"), "a", encoding="utf-8") as raw:
             for line in proc.stdout:
@@ -187,7 +189,7 @@ class Codex(sessions.Claude):
                         if done: continue
                         e = self._result(**e)
                     self.emit(**e)
-                    if e["ev"] == "result": done = True; sessions.record_agent(self, "codex", self.model[6:])
+                    if e["ev"] == "result": done = True; sessions.record_agent(self, "codex", model)
                 if m.get("type") == "item.completed": self._adopt()
         proc.wait()
         if proc is not self.proc: return
@@ -224,8 +226,7 @@ class Codex(sessions.Claude):
         elif not self.ep and saved: self.session_id, self.new_at = saved[0], saved[1]
 
     def set_model(self, model):
-        self.model = model if str(model).startswith("codex:") else "codex:" + model  # the next turn's -m
-        self.emit(ev="model", model=self.model)
+        return self._select_model(model if str(model).startswith("codex:") else "codex:" + model)  # the next turn's -m
 
     def set_effort(self, effort):
         if effort in sessions.EFFORTS: self.effort = effort; self.emit(ev="effort", effort=effort)
